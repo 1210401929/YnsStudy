@@ -65,6 +65,13 @@ func main() {
 	go services.RenumberLegacyNotes(context.Background())
 	// 以前手机号自动注册的账号默认密码是 123456，启动时换成随机密码
 	go services.ResetDefaultPhonePasswords(context.Background())
+	aiArticleContext, stopAIArticles := context.WithCancel(context.Background())
+	defer stopAIArticles()
+	aiArticlesDone := make(chan struct{})
+	go func() {
+		defer close(aiArticlesDone)
+		services.RunAIArticleScheduler(aiArticleContext)
+	}()
 	router := controller.NewRouter(cfg, services, aesCipher)
 
 	server := &http.Server{
@@ -84,10 +91,15 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
+	stopAIArticles()
 
 	shutdownContext, shutdownCancel := context.WithTimeout(context.Background(), time.Duration(cfg.Server.ShutdownTimeoutSec)*time.Second)
 	defer shutdownCancel()
 	if err := server.Shutdown(shutdownContext); err != nil {
 		log.Printf("HTTP 服务未能平滑关闭: %v", err)
+	}
+	select {
+	case <-aiArticlesDone:
+	case <-shutdownContext.Done():
 	}
 }

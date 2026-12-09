@@ -9,6 +9,15 @@ import (
 // registerAdminRoutes 注册超级管理员后台接口。权限在 service 层逐个校验（requireSuperAdmin），
 // 这里只负责参数解析。
 func (h *Controller) registerAdminRoutes(group *gin.RouterGroup) {
+	group.POST("/aiArticleModel", func(c *gin.Context) {
+		writeResult(c, h.service.GetAIArticleModel(c))
+	})
+	group.POST("/saveAiArticleModel", func(c *gin.Context) {
+		body, ok := requireBody(c)
+		if ok {
+			writeResult(c, h.service.SetAIArticleModel(c, stringParam(body, "model"), stringParam(body, "apiKey")))
+		}
+	})
 	group.Any("/getDashboard", func(c *gin.Context) { writeResult(c, h.service.GetAdminDashboard(c)) })
 	group.Any("/getComments", func(c *gin.Context) {
 		body, ok := requireBody(c)

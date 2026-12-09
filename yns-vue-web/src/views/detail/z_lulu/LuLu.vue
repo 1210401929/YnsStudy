@@ -176,6 +176,7 @@
         </div>
 
         <img
+          ref="luluImageRef"
           class="lulu-img"
           :class="animationClass"
           :src="currentLuluImage"
@@ -560,6 +561,7 @@ const actionCategory = ref('idle');
 const actionLabel = ref('');
 const actionFrames = ref([]);
 const actionFrameIndex = ref(0);
+const luluImageRef = ref(null);
 const floatingEffects = ref([]);
 const messages = ref([]);
 const messageInput = ref('');
@@ -692,7 +694,7 @@ let lastInteractionAt = 0;
 let lastAnnouncedNPCEventId = null;
 let lastAnnouncedMoveInStage = 0;
 
-const img = (name) => `/picture/lulu/benti/${name}.webp`;
+const img = (name, extension = 'webp') => `/picture/lulu/benti/${name}.${extension}`;
 
 const npcImages = {
   letter: '/picture/lulu/npc/lumei-letter.webp',
@@ -757,9 +759,7 @@ const luluImages = {
   touch: img('lulu_touch'),
   bath: img('lulu_bath'),
   music: img('lulu_music'),
-  tapHead: img('lulu_tap_head'),
-  tapBelly: img('lulu_tap_belly'),
-  tapFoot: img('lulu_tap_foot')
+  tapBelly: img('lulu_tap_belly')
 };
 
 const petData = ref({
@@ -793,6 +793,29 @@ const ambientActions = [
 const touchActions = [
   { label: '被摸摸头', frames: [luluImages.touch], effect: ['舒服', 'type-mood'] }
 ];
+
+const bodyTapActions = {
+  head: {
+    label: '别突然摸脑袋啦',
+    asset: 'lulu_tap_head',
+    effect: ['有点害羞', 'type-mood'],
+    icon: '头'
+  },
+  belly: {
+    label: '揉揉肚子中',
+    asset: 'lulu_tap_belly',
+    effect: ['咕噜咕噜', 'type-food'],
+    icon: '肚'
+  },
+  foot: {
+    label: '脚脚被碰到了',
+    asset: 'lulu_tap_foot',
+    effect: ['痒痒', 'type-mood'],
+    icon: '脚'
+  }
+};
+
+const bodyTapFallbacks = new Map(Object.values(bodyTapActions).map(({ asset }) => [img(asset, 'gif'), img(asset)]));
 
 const bathActions = [
   { label: '洗香香', frames: [luluImages.bath], effect: ['干净啦', 'type-mood'] }
@@ -982,13 +1005,18 @@ const currentLuluImage = computed(() => {
     requestedImage = currentAccessory.value.image || luluImages.idle;
   }
   if (!failedImageUrls.value.has(requestedImage)) return requestedImage;
+  const stillImage = bodyTapFallbacks.get(requestedImage);
+  if (stillImage && !failedImageUrls.value.has(stillImage)) return stillImage;
   if (petData.value.currentState === 'SLEEPING' && !failedImageUrls.value.has(luluImages.sleepFloor)) {
     return luluImages.sleepFloor;
   }
   return luluImages.idle;
 });
 
+const playingBodyTapGif = computed(() => bodyTapFallbacks.has(currentLuluImage.value));
+
 const animationClass = computed(() => {
+  if (playingBodyTapGif.value) return '';
   if (isLuluAway.value) return 'anim-away';
   if (petData.value.currentState === 'SLEEPING') {
     return currentAccessory.value.key === snowmanOutfitKey ? 'anim-breathe' : 'anim-sleep';
@@ -1655,7 +1683,9 @@ const advanceMission = async (type, amount = 1) => {
 
     if (!wasCompleted && Number(getField(result, 'MISSION_CURRENT', 'missionCurrent', 0)) >= Number(getField(result, 'MISSION_TARGET', 'missionTarget', 1))) {
       triggerEffect('星', '今日小任务完成', 'type-level');
-      startFrameAction('ambient', { label: '任务完成，噜噜很得意', frames: [luluImages.happy] }, 2600, false, 1000);
+      if (!playingBodyTapGif.value) {
+        startFrameAction('ambient', { label: '任务完成，噜噜很得意', frames: [luluImages.happy] }, 2600, false, 1000);
+      }
     }
   } catch (error) {
     console.error('推进 噜噜 今日任务失败:', error);
@@ -1706,9 +1736,11 @@ const startFrameAction = (category, action, duration = 3600, showEffect = true, 
     triggerEffect(category === 'feed' ? '食' : '心', effectText, effectType);
   }
 
-  frameTimer = window.setInterval(() => {
-    actionFrameIndex.value += 1;
-  }, frameInterval);
+  if (action.frames.length > 1) {
+    frameTimer = window.setInterval(() => {
+      actionFrameIndex.value += 1;
+    }, frameInterval);
+  }
 
   actionTimer = window.setTimeout(finishAction, duration);
 };
@@ -2046,31 +2078,17 @@ const tapLuluBody = (part) => {
     return;
   }
 
-  const actionMap = {
-    head: {
-      label: '别突然摸脑袋啦',
-      frames: [luluImages.tapHead],
-      effect: ['有点害羞', 'type-mood'],
-      icon: '头'
-    },
-    belly: {
-      label: '揉揉肚子中',
-      frames: [luluImages.tapBelly],
-      effect: ['咕噜咕噜', 'type-food'],
-      icon: '肚'
-    },
-    foot: {
-      label: '脚脚被碰到了',
-      frames: [luluImages.tapFoot],
-      effect: ['痒痒', 'type-mood'],
-      icon: '脚'
-    }
-  };
-  const action = actionMap[part];
+  const action = bodyTapActions[part];
   if (!action) return;
 
   registerBondInteraction();
-  startFrameAction('touch', action, 2600, false, 1000);
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const image = img(action.asset, reduceMotion ? 'webp' : 'gif');
+  if (!reduceMotion && currentLuluImage.value === image) {
+    // Vue skips unchanged attributes, so set src again to restart the GIF.
+    luluImageRef.value?.setAttribute('src', image);
+  }
+  startFrameAction('touch', { label: action.label, frames: [image] }, 2600, false);
   triggerEffect(action.icon, action.effect[0], action.effect[1]);
   advanceMission('touch');
 };
@@ -2426,6 +2444,7 @@ const initializeLuluWorld = async () => {
 
 onMounted(() => {
   preloadCoreImages();
+  Promise.allSettled([...bodyTapFallbacks.keys()].map(preloadImage));
   fetchFunState();
   fetchStatus();
   syncVisibleLuluDisplay();

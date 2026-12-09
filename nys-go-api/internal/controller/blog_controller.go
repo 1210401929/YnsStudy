@@ -54,6 +54,21 @@ func (h *Controller) registerAnnouncementRoutes(group *gin.RouterGroup) {
 
 func (h *Controller) registerArticleRoutes(group *gin.RouterGroup) {
 	group.Any("/addBlog", h.addBlog)
+	group.POST("/aiArticleTask", func(c *gin.Context) {
+		writeResult(c, h.service.GetAIArticleTask(c))
+	})
+	group.POST("/saveAiArticleTask", func(c *gin.Context) {
+		body, ok := requireBody(c)
+		if ok {
+			writeResult(c, h.service.SetAIArticleTask(c, service.AIArticleOptions{
+				Topic:           stringParam(body, "topic"),
+				TargetWords:     intParam(body, "targetWords", 0),
+				Tone:            stringParam(body, "tone"),
+				IntervalMinutes: intParam(body, "intervalMinutes", 0),
+				Enabled:         asBoolValue(body["enabled"]),
+			}))
+		}
+	})
 	group.Any("/deleteBlog", func(c *gin.Context) {
 		body, ok := requireBody(c)
 		if ok {

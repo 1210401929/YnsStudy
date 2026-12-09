@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -34,10 +35,34 @@ func (s *Service) AddBlog(c *gin.Context, blog map[string]any) model.Result {
 	if failure != nil {
 		return *failure
 	}
-	blog = normalizeNewBlog(blog)
-	// 作者以登录用户为准，不信任请求体中的 USERCODE/USERNAME
-	blog["USERCODE"] = actor.Code()
-	blog["USERNAME"] = actor.User.Name
+	blog = s.prepareNewBlog(ctx, blog)
+	tx, err := s.Repo.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return dbFailure("保存数据", err)
+	}
+	defer tx.Rollback()
+	saved, err := s.insertNewBlog(ctx, tx, actor.User, blog)
+	if err != nil {
+		return dbFailure("保存数据", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return dbFailure("保存数据", err)
+	}
+	guid := model.StringValue(saved, "GUID")
+	saved["TAGS"] = tags
+	s.saveTargetTags(ctx, TagTargetBlog, guid, tags)
+	if seriesID != "" {
+		if err := s.assignArticleSeries(ctx, guid, seriesID); err != nil {
+			log.Printf("文章 %s 加入系列 %s 失败: %v", guid, seriesID, err)
+		}
+	}
+	blog["GUID"] = guid
+	s.notifyNewPublicBlog(ctx, blog)
+	return stripSearchTextResult(model.Success([]map[string]any{saved}))
+}
+
+func (s *Service) prepareNewBlog(ctx context.Context, input map[string]any) map[string]any {
+	blog := normalizeNewBlog(input)
 	// 正文是编辑器生成的 HTML，保存前过滤脚本和事件属性
 	if mainText := model.Lookup(blog, "MAINTEXT"); mainText != nil {
 		blog["MAINTEXT"] = sanitizeRichText(fmt.Sprint(mainText))
@@ -45,38 +70,38 @@ func (s *Service) AddBlog(c *gin.Context, blog map[string]any) model.Result {
 	if s.hasSearchText(ctx, "blogInfo") {
 		blog[searchTextColumn] = htmlToSearchText(model.StringValue(blog, "MAINTEXT"))
 	}
-	if fmt.Sprint(blog["GUID"]) == "" || blog["GUID"] == nil {
-		nextID, err := s.nextSequenceID(ctx, "bloginfo")
+	return blog
+}
+
+func (s *Service) insertNewBlog(ctx context.Context, tx *sql.Tx, author *model.User, blog map[string]any) (map[string]any, error) {
+	// 作者以服务端确认的账号为准。
+	blog["USERCODE"] = author.Code
+	blog["USERNAME"] = author.Name
+	if model.StringValue(blog, "GUID") == "" {
+		nextID, err := nextSequenceIDInTx(ctx, tx, "bloginfo")
 		if err != nil {
-			return dbFailure("生成文章编号", err)
+			return nil, fmt.Errorf("生成文章编号失败: %w", err)
 		}
 		if nextID != "" {
 			blog["GUID"] = nextID
 		}
 	}
-	result := stripSearchTextResult(s.SaveAll(ctx, "add", "BLOGINFO", []map[string]any{blog}, "GUID"))
-	if !result.IsError {
-		// 编号可能由数据库生成，以保存后的那一行为准
-		guid := model.StringValue(blog, "GUID")
-		saved, _ := result.Result.([]map[string]any)
-		if len(saved) > 0 && model.StringValue(saved[0], "GUID") != "" {
-			guid = model.StringValue(saved[0], "GUID")
-			saved[0]["TAGS"] = tags
-		}
-		s.saveTargetTags(ctx, TagTargetBlog, guid, tags)
-		if seriesID != "" {
-			if err := s.assignArticleSeries(ctx, guid, seriesID); err != nil {
-				log.Printf("文章 %s 加入系列 %s 失败: %v", guid, seriesID, err)
-			}
-		}
+	rows, err := s.Repo.SaveAllInTx(ctx, tx, "add", "BLOGINFO", []map[string]any{blog}, "GUID")
+	if err != nil {
+		return nil, err
 	}
-	if !result.IsError && isPublicBlogType(model.StringValue(blog, "BLOG_TYPE")) {
-		guid := model.StringValue(blog, "GUID")
-		s.NotifyBlogChanged(guid, actor.Code())
-		s.notifyAdminContent(ctx, actor.Code(), actor.User.Name, "新文章", model.StringValue(blog, "BLOG_TITLE"),
-			model.StringValue(blog, "MAINTEXT"), s.mailSiteURL("/oneBlog/"+guid))
+	return rows[0], nil
+}
+
+func (s *Service) notifyNewPublicBlog(ctx context.Context, blog map[string]any) {
+	if !isPublicBlogType(model.StringValue(blog, "BLOG_TYPE")) {
+		return
 	}
-	return result
+	guid := model.StringValue(blog, "GUID")
+	userCode := model.StringValue(blog, "USERCODE")
+	s.NotifyBlogChanged(guid, userCode)
+	s.notifyAdminContent(ctx, userCode, model.StringValue(blog, "USERNAME"), "新文章", model.StringValue(blog, "BLOG_TITLE"),
+		model.StringValue(blog, "MAINTEXT"), s.mailSiteURL("/oneBlog/"+guid))
 }
 
 // nextSequenceID 从 blogInfo_guid_sequence 取下一个数字编号（文章、随记各占一行，各自计数）。
@@ -87,6 +112,17 @@ func (s *Service) nextSequenceID(ctx context.Context, name string) (string, erro
 		return "", err
 	}
 	defer tx.Rollback()
+	nextID, err := nextSequenceIDInTx(ctx, tx, name)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return nextID, nil
+}
+
+func nextSequenceIDInTx(ctx context.Context, tx *sql.Tx, name string) (string, error) {
 	result, err := tx.ExecContext(ctx, "UPDATE blogInfo_guid_sequence SET current_value = LAST_INSERT_ID(current_value + 1) WHERE table_name = ?", name)
 	if err != nil {
 		return "", err
@@ -98,9 +134,6 @@ func (s *Service) nextSequenceID(ctx context.Context, name string) (string, erro
 			return "", err
 		}
 		nextID = fmt.Sprint(value)
-	}
-	if err := tx.Commit(); err != nil {
-		return "", err
 	}
 	return nextID, nil
 }

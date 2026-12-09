@@ -46,6 +46,12 @@ mail:
 
 执行 `deploy/migrations/005_add_mail_unsubscribe.sql` 创建退订名单表。邮件在后台排队发送，失败只写日志；非站长邮箱每天最多收 10 封（`daily_limit_per_address` 可调整），每封都带退订链接。退订链接默认指向 `external.domain_name` + `/api/pub-api/mail/getUnsubscribe`，接口地址不同时设置 `mail.api_base_url`。
 
+### AI 自动发文章
+
+先执行 `deploy/migrations/022_ai_article_publishing.sql`，再部署新版 Go API 和 Vue 前端。站长在「后台管理 → AI 自动发文」保存 DeepSeek 模型和 API Key；API Key 加密保存在数据库，更换服务端 JWT 密钥后需要重新填写。正在使用的编辑器 AI 接口仍读取原有 `ai` 配置。
+
+站长和管理员在「发表 → AI 自动发文章」中各自配置一条任务。启用或从暂停恢复后，首篇文章在一个完整的间隔后公开发布。可在同一窗口检查下次执行时间、最近发布的文章或失败原因。生成失败后按原定间隔再执行；服务停机错过多轮时，恢复后执行一次到期任务，再继续原有节奏。
+
 ## SEO 部署
 
 文章会持续新增，单纯 Vue CSR 或构建时 Prerender 无法保证新文章的首次 HTML 包含正文。因此将首页 `/`、`/oneBlog/:id`、`/archive`、`/sitemap.xml` 和 `/rss.xml` 交给 Go 动态输出：首页包含站点介绍和最新文章链接，文章页包含真实正文、上一篇/下一篇和同作者文章链接，`/archive`（及 `/archive/page/N`）是按发布时间分页的全部文章归档，其他页面继续由原 Vue + Nginx 提供。

@@ -36,15 +36,25 @@
     </div>
   </div>
 
-  <el-button
-      type="primary"
-      :icon="Edit"
-      @click="subButtonClick"
-      class="fab-button"
-      :class="{ blinking: blogContentStore.blogContents.length === 0 }"
-  >
-    发布文章
-  </el-button>
+  <div class="fab-actions">
+    <el-button v-if="canAutoPublish" :icon="MagicStick" class="fab-button ai-fab-button" @click="aiTaskVisible = true">
+      AI 自动发文章
+    </el-button>
+    <el-button
+        type="primary"
+        :icon="Edit"
+        @click="subButtonClick"
+        class="fab-button"
+        :class="{ blinking: blogContentStore.blogContents.length === 0 }"
+    >
+      发布文章
+    </el-button>
+  </div>
+
+  <el-dialog v-if="canAutoPublish" v-model="aiTaskVisible" title="AI 自动发文章"
+             width="min(540px, calc(100vw - 24px))" destroy-on-close :close-on-click-modal="false">
+    <AIArticleTask :key="userStore.userBean.code" />
+  </el-dialog>
 
   <el-dialog v-model="editorVisible" title="文章编辑" width="900px" top="2vh" :close-on-click-modal="false">
     <ArticleEditor ref="articleEditorRef" @submit="handleEditorSubmit" :is-public="true" :save-type="'add'" :draft-key="'add'" @cancel="editorVisible = false"/>
@@ -52,12 +62,12 @@
 </template>
 
 <script setup>
-import {ref, onMounted, watch, defineAsyncComponent} from 'vue'
+import {ref, computed, onMounted, watch, defineAsyncComponent} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useBlogContentStore } from '@/stores/detail/blog.js'
 import { useUserStore } from "@/stores/main/user.js"
-import { Edit } from '@element-plus/icons-vue'
-import { sendAxiosRequest } from '@/utils/common.js'
+import { Edit, MagicStick } from '@element-plus/icons-vue'
+import { getCurrentUserAdminObject, sendAxiosRequest } from '@/utils/common.js'
 import { ElMessage } from 'element-plus'
 import Announcement from "@/components/detail/Announcement.vue"
 import { getAnnouncementByRouterName } from "@/utils/blogUtil.js"
@@ -69,6 +79,7 @@ import MySeriesPanel from "@/components/detail/myblog/MySeriesPanel.vue";
 
 // 编辑器体积较大，点击“发布文章”打开弹窗时才下载
 const ArticleEditor = defineAsyncComponent(() => import('@/components/detail/ArticleEditor.vue'))
+const AIArticleTask = defineAsyncComponent(() => import('@/components/detail/myblog/AIArticleTask.vue'))
 const articleEditorRef = ref(null)
 const mySeriesPanelRef = ref(null)
 
@@ -79,6 +90,8 @@ const blogContentStore = useBlogContentStore()
 blogContentStore.blogContents = []
 const selectedIndex = ref('')
 const editorVisible = ref(false)
+const aiTaskVisible = ref(false)
+const canAutoPublish = computed(() => getCurrentUserAdminObject().isAdmin)
 const isInitialized = ref(false)
 
 // ================= 基础交互 =================
@@ -235,12 +248,17 @@ watch(()=>userStore.userBean.code,()=>{
   min-height: 82vh;
 }
 
-/* 发布文章：一张黄色便签 */
-.fab-button {
+.fab-actions {
   position: fixed;
   bottom: 30px;
   right: 30px;
   z-index: 1000;
+  display: flex;
+  gap: 12px;
+}
+
+/* 发布按钮沿用便签样式 */
+.fab-button {
   height: auto;
   padding: 12px 20px;
   border: none;
@@ -252,6 +270,15 @@ watch(()=>userStore.userBean.code,()=>{
   box-shadow: 0 1px 2px rgba(60, 50, 30, 0.12), 0 12px 20px -10px rgba(60, 50, 30, 0.5);
   transform: rotate(-3deg);
   transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.fab-button + .fab-button {
+  margin-left: 0;
+}
+
+.ai-fab-button {
+  background-color: var(--j-paper);
+  transform: rotate(-1deg);
 }
 
 .fab-button:hover,
@@ -335,6 +362,17 @@ watch(()=>userStore.userBean.code,()=>{
     width: 100%;
     margin-top: 0;
     padding: 4px 0 16px;
+  }
+}
+
+@media screen and (max-width: 480px) {
+  .fab-actions {
+    right: 16px;
+    gap: 8px;
+  }
+
+  .fab-button {
+    padding: 12px 14px;
   }
 }
 </style>

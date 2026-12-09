@@ -95,25 +95,44 @@ func (r *SQLRepository) ExecuteBatch(ctx context.Context, queries []string, args
 }
 
 func (r *SQLRepository) SaveAll(ctx context.Context, saveType, table string, data []map[string]any, key string) ([]map[string]any, error) {
+	if len(data) == 0 {
+		if err := validIdentifier(table); err != nil {
+			return nil, err
+		}
+		if err := validIdentifier(key); err != nil {
+			return nil, err
+		}
+		return []map[string]any{}, nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := r.SaveAllInTx(ctx, tx, saveType, table, data, key)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// SaveAllInTx saves rows as part of a transaction owned by the caller.
+func (r *SQLRepository) SaveAllInTx(ctx context.Context, tx *sql.Tx, saveType, table string, data []map[string]any, key string) ([]map[string]any, error) {
 	if err := validIdentifier(table); err != nil {
 		return nil, err
 	}
 	if err := validIdentifier(key); err != nil {
 		return nil, err
 	}
-	if len(data) == 0 {
-		return []map[string]any{}, nil
-	}
-
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
 	resultRows := make([]map[string]any, 0, len(data))
 	for _, item := range data {
-		var keyValue any
+		var (
+			keyValue any
+			err      error
+		)
 		switch strings.ToLower(saveType) {
 		case "add":
 			keyValue, err = insertMap(ctx, tx, table, item, key)
@@ -144,9 +163,6 @@ func (r *SQLRepository) SaveAll(ctx context.Context, saveType, table string, dat
 		} else {
 			resultRows = append(resultRows, found[0])
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
 	}
 	return resultRows, nil
 }
