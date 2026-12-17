@@ -845,14 +845,16 @@ const accessoryModes = outfitCatalog([
   ['tie', '领带噜', luluImages.idleTie, luluImages.sleepTie],
   ['winter-puffer', '黑色羽绒服', img('lulu_fadai_winter_puffer'), img('lulu_sleep_winter_puffer')],
   ['winter-knit', '松绿帽子围巾', img('lulu_fadai_winter_knit'), img('lulu_sleep_winter_knit')],
-  [snowmanOutfitKey, '雪人噜', img('lulu_fadai_snowman'), img('lulu_sleep_snowman')]
+  [snowmanOutfitKey, '雪人噜', img('lulu_fadai_snowman'), img('lulu_sleep_snowman')],
+  ['royal', '国王噜', img('lulu_fadai_king'), img('lulu_sleep_king')]
 ]);
 
 const lumeiOutfits = outfitCatalog([
   ['default', '粉色格子衣', npcImages.resident, npcImages.residentSitting],
   ['winter-puffer', '雾粉羽绒服', '/picture/lulu/npc/lumei-winter-puffer.webp', '/picture/lulu/npc/lumei-winter-puffer-sitting.webp'],
   ['winter-knit', '莓红帽子围巾', '/picture/lulu/npc/lumei-winter-knit.webp', '/picture/lulu/npc/lumei-winter-knit-sitting.webp'],
-  [snowmanOutfitKey, '雪人噜妹', '/picture/lulu/npc/lumei-snowman.webp', '/picture/lulu/npc/lumei-snowman-sleep.webp']
+  [snowmanOutfitKey, '雪人噜妹', '/picture/lulu/npc/lumei-snowman.webp', '/picture/lulu/npc/lumei-snowman-sleep.webp'],
+  ['royal', '女王噜妹', '/picture/lulu/npc/lumei-queen.webp', '/picture/lulu/npc/lumei-queen-sitting.webp']
 ]);
 
 const sceneModes = new Map([

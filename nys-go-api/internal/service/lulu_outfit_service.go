@@ -16,14 +16,14 @@ var legacyLuluOutfitKeys = [...]string{
 	"greenpants-puffer", "watermelon", "shark-slippers", "dinosaur-box", "cockroach", "tie",
 }
 
-var winterOutfitKeys = [...]string{"winter-puffer", "winter-knit", "snowman"}
+var sharedOutfitKeys = [...]string{"winter-puffer", "winter-knit", "snowman", "royal"}
 
 func validLuluOutfit(key string) bool {
-	return slices.Contains(legacyLuluOutfitKeys[:], key) || slices.Contains(winterOutfitKeys[:], key)
+	return slices.Contains(legacyLuluOutfitKeys[:], key) || slices.Contains(sharedOutfitKeys[:], key)
 }
 
 func validLumeiOutfit(key string) bool {
-	return key == "default" || slices.Contains(winterOutfitKeys[:], key)
+	return key == "default" || slices.Contains(sharedOutfitKeys[:], key)
 }
 
 type LuluOutfitState struct {
