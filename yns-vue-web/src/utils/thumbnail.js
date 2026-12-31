@@ -2,5 +2,8 @@
 export function thumbnail(src, width) {
   if (typeof src !== 'string' || !/\.(?:jpe?g|png|webp)$/i.test(src) || /[?#]/.test(src)) return src
   const path = src.startsWith(window.location.origin + '/') ? src.slice(window.location.origin.length) : src
-  return /^\/(?:api\/)?uploadFile\//.test(path) ? `${src}?thumb=${width}` : src
+  if (!/^\/(?:api\/)?uploadFile\//.test(path)) return src
+  // 原图回退也带一年 immutable 缓存。只更新头像变体，不影响文章配图。
+  const version = path.includes('/uploadFile/userAvatar/') ? '&v=2' : ''
+  return `${src}?thumb=${width}${version}`
 }

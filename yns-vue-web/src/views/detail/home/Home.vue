@@ -1,5 +1,6 @@
 <template>
   <div class="desk">
+    <div v-if="alertsPending" class="alert-space" aria-hidden="true"></div>
     <Announcement v-for="al in topAlert" :key="al.GUID" :TEXT="al.TEXT" :URL="al.URL" :URLNAME="al.URLNAME"/>
 
     <div class="desk-inner">
@@ -10,10 +11,10 @@
           <span class="tape tape-right"></span>
           <h1 class="cover-title">YnsStudy</h1>
           <p class="cover-desc">探索技术无限可能</p>
-          <p v-if="siteStats" class="cover-stats">
-            <span>文章 <b>{{ formatCount(siteStats.ARTICLENUM) }}</b></span>
-            <span>阅读 <b>{{ formatCount(siteStats.VIEW_PAGE) }}</b></span>
-            <span>用户 <b>{{ formatCount(siteStats.USERNUM) }}</b></span>
+          <p v-if="statsPending || siteStats" class="cover-stats" :class="{ 'layout-placeholder': statsPending }">
+            <span>文章 <b>{{ formatCount(siteStats?.ARTICLENUM) }}</b></span>
+            <span>阅读 <b>{{ formatCount(siteStats?.VIEW_PAGE) }}</b></span>
+            <span>用户 <b>{{ formatCount(siteStats?.USERNUM) }}</b></span>
           </p>
         </div>
         <div class="date-stamp" aria-hidden="true">
@@ -52,7 +53,10 @@
               </label>
 
               <!-- 按标签筛选：和搜索可以同时使用，筛选条件写在地址里（?tag=Go），刷新、分享都保留 -->
-              <div v-if="tagOptions.length" class="tag-filter" role="toolbar" aria-label="按标签筛选文章">
+              <div v-if="sidebarPending && !blogTags.length" class="tag-filter layout-placeholder" aria-hidden="true">
+                <span class="j-tag">全部</span><span class="j-tag">标签</span>
+              </div>
+              <div v-else-if="tagOptions.length" class="tag-filter" role="toolbar" aria-label="按标签筛选文章">
                 <button type="button" class="j-tag" :class="{ 'is-active': !activeTag }" @click="selectTag('')">全部</button>
                 <button
                     v-for="tag in tagOptions"
@@ -136,7 +140,7 @@
             </ol>
 
             <div v-if="loading && !articles.length" class="entries-loading" aria-hidden="true">
-              <div v-for="n in 3" :key="n" class="ghost-entry">
+              <div v-for="n in pageSize" :key="n" class="ghost-entry">
                 <span class="ghost ghost-date"></span>
                 <div class="ghost-lines">
                   <span class="ghost ghost-title"></span>
@@ -246,7 +250,7 @@
             </ul>
           </section>
 
-          <div class="side-footer hand">
+          <div v-if="!sidebarPending" class="side-footer hand">
             <span>记录生活 · 分享点滴</span>
             <small>© 2026 YnsStudy</small>
           </div>
@@ -277,7 +281,10 @@ const router = useRouter();
 const route = useRoute();
 const userStore = useUserStore();
 const homeStore = useHomeStore();
-homeStore.initHomeData();
+const sidebarPending = ref(true);
+homeStore.initHomeData()
+    .catch(error => console.error('获取首页侧栏失败', error))
+    .finally(() => { sidebarPending.value = false; });
 
 const hotBlogs = computed(() => homeStore.homeData.hotBlogData || []);
 const authors = computed(() => homeStore.homeData.higAuthor || []);
@@ -470,6 +477,7 @@ onBeforeUnmount(() => {
 
 // ================= 站点数据 =================
 const siteStats = ref(null);
+const statsPending = ref(true);
 const loadSiteStats = async () => {
   try {
     const res = await sendAxiosRequest('/blog-api/home/getWebsiteStatistics');
@@ -478,13 +486,22 @@ const loadSiteStats = async () => {
     }
   } catch (e) {
     console.error('获取站点统计失败', e);
+  } finally {
+    statsPending.value = false;
   }
 };
 loadSiteStats();
 
 const topAlert = ref([]);
+const alertsPending = ref(true);
 const setTopAlert = async () => {
-  topAlert.value = await getAnnouncementByRouterName("Home");
+  try {
+    topAlert.value = await getAnnouncementByRouterName("Home") || [];
+  } catch (error) {
+    console.error('获取公告失败', error);
+  } finally {
+    alertsPending.value = false;
+  }
 };
 setTopAlert();
 
@@ -550,6 +567,23 @@ function goMe() {
   /* 点阵底纹 */
   background-image: radial-gradient(rgba(120, 104, 80, 0.18) 1px, transparent 1px);
   background-size: 22px 22px;
+}
+
+/* 保留公告的首行高度和外边距，避免异步插入时整个桌面下移。 */
+.alert-space {
+  margin-top: 12px;
+  height: 40px;
+}
+
+.layout-placeholder {
+  visibility: hidden;
+}
+
+/* 与真实标签共用字号、边框和间距。小屏标签始终横向滚动。 */
+@media (min-width: 641px) {
+  .tag-filter.layout-placeholder {
+    flex-direction: column;
+  }
 }
 
 .desk-inner {

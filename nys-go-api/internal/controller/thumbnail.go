@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"container/list"
+	"encoding/binary"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -23,6 +24,8 @@ import (
 const (
 	maxSourceBytes    = 12 << 20
 	maxThumbnailBytes = 32 << 20
+	maxSourcePixels   = 16_000_000
+	maxAvatarPixels   = 4096 * 4096
 )
 
 type thumbKey struct {
@@ -132,6 +135,48 @@ func (t *thumbnails) generate(f io.Reader, key thumbKey) *thumbnail {
 	return v
 }
 
+// 只在能确认 JPEG 主图方向正常时放行 EXIF。方向不明、需要旋转
+// 或镜像的图片仍交给浏览器处理，避免缩略图转码丢失方向。
+func normalJPEGOrientation(data []byte) bool {
+	i := bytes.Index(data, []byte("Exif\x00\x00"))
+	if i < 0 {
+		return true
+	}
+	if i < 4 || data[i-4] != 0xff || data[i-3] != 0xe1 {
+		return false
+	}
+	end := i - 2 + int(binary.BigEndian.Uint16(data[i-2:i]))
+	if end > len(data) || end < i+14 {
+		return false
+	}
+	tiff := data[i+6 : end]
+	var order binary.ByteOrder
+	switch string(tiff[:4]) {
+	case "MM\x00*":
+		order = binary.BigEndian
+	case "II*\x00":
+		order = binary.LittleEndian
+	default:
+		return false
+	}
+	offset := int(order.Uint32(tiff[4:8]))
+	if offset < 8 || offset > len(tiff)-2 {
+		return false
+	}
+	count := int(order.Uint16(tiff[offset:]))
+	entries := tiff[offset+2:]
+	if count > len(entries)/12 {
+		return false
+	}
+	for n := 0; n < count; n++ {
+		entry := entries[n*12:]
+		if order.Uint16(entry) == 0x0112 {
+			return order.Uint16(entry[2:]) == 3 && order.Uint32(entry[4:]) == 1 && order.Uint16(entry[8:]) == 1
+		}
+	}
+	return true
+}
+
 func makeThumbnail(f io.Reader, key thumbKey) *thumbnail {
 	// 空结果也缓存，避免每次解码小图、动图或压缩后更大的图片。
 	v := &thumbnail{key: key}
@@ -140,13 +185,21 @@ func makeThumbnail(f io.Reader, key thumbKey) *thumbnail {
 		return v
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= key.width || cfg.Height <= 0 || cfg.Width > 8192 || cfg.Height > 8192 || cfg.Width*cfg.Height > 16000000 {
+	if err != nil || cfg.Width <= key.width || cfg.Height <= 0 || cfg.Width > 8192 || cfg.Height > 8192 {
+		return v
+	}
+	limit := maxSourcePixels
+	avatar := strings.HasPrefix(key.name, "userAvatar/") && (key.width == 64 || key.width == 160)
+	if avatar {
+		limit = maxAvatarPixels
+	}
+	if cfg.Width*cfg.Height > limit {
 		return v
 	}
 	// 保留动画及可能依赖 EXIF 方向的照片，避免转码后旋转或丢帧。
 	switch format {
 	case "jpeg":
-		if bytes.Contains(data, []byte("Exif\x00\x00")) {
+		if bytes.Contains(data, []byte("Exif\x00\x00")) && (!avatar || !normalJPEGOrientation(data)) {
 			return v
 		}
 	case "png":
