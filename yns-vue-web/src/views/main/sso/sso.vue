@@ -92,7 +92,7 @@ import AdminAIArticle from "@/components/admin/AdminAIArticle.vue";
 import AdminLogs from "@/components/admin/AdminLogs.vue";
 import AdminCommentBans from "@/components/admin/AdminCommentBans.vue";
 
-const activeTab = ref('dashboard');
+const activeTab = ref(window.location.hash === '#users' ? 'users' : 'dashboard');
 // 标签较多，宽屏放在左侧，窄屏放在顶部
 const isWide = ref(window.innerWidth >= 1000);
 const updateWidth = () => { isWide.value = window.innerWidth >= 1000; };

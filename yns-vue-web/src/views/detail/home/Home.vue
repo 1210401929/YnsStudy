@@ -127,7 +127,7 @@
                   <img
                       :src="article.ILLUSTRATION"
                       :alt="`${article.BLOG_TITLE} 的文章配图`"
-                      loading="lazy"
+                      :loading="index === 0 ? 'eager' : 'lazy'"
                       decoding="async"
                       @error="article.ILLUSTRATION = ''"
                   />
@@ -370,6 +370,7 @@ const fetchArticles = async () => {
   loading.value = true;
   try {
     const res = await sendAxiosRequest('/blog-api/blog/getAllBlog', {
+      cardsOnly: true,
       page: page.value,
       pageSize,
       keyword: activeKeyword.value,
@@ -449,8 +450,8 @@ function observeSentinel() {
   observer.observe(sentinelRef.value);
 }
 
+fetchArticles();
 onMounted(() => {
-  fetchArticles();
   if ('IntersectionObserver' in window) {
     observer = new IntersectionObserver((entries) => {
       if (entries.some(entry => entry.isIntersecting) && articles.value.length) {

@@ -40,6 +40,8 @@ func TestRenderSEOHomeHTMLContainsIntroductionAndRealArticleLinks(t *testing.T) 
 		`<span class="seo-home-meta"><a href="https://ynsstudy.cn/user/101">YuNanSong</a> · 2026-08-18</span>`,
 		`<link rel="canonical" href="https://ynsstudy.cn/">`,
 		`"@type":"WebSite"`,
+		`<script type="application/json" id="yns-home-latest">`,
+		`"CREATE_TIME":"2026-08-18"`,
 		`<h1 id="seo-home-title">YnsStudy</h1>`,
 		`记录编程学习、技术实践与生活思考。`,
 		`<a href="https://ynsstudy.cn/oneBlog/435">我把博客从 Spring Cloud 改成了 Go</a>`,

@@ -383,6 +383,8 @@ func renderSEOHomeHTML(shell string, articles []map[string]any, topics homeTopic
 		escapedDescription, escapedCanonical, escapedImage, escapedTitle, escapedDescription, escapedImage, websiteJSON)
 
 	var latest strings.Builder
+	// 封面只展示前六篇。与 HTML 使用同一份公开字段，避免 Vue 挂载后再查一次。
+	initial := make([]map[string]string, 0, 6)
 	for _, article := range articles {
 		articleID := strings.TrimSpace(model.StringValue(article, "GUID"))
 		if articleID == "" {
@@ -394,6 +396,12 @@ func renderSEOHomeHTML(shell string, articles []map[string]any, topics homeTopic
 		}
 		articleURL := domain + "/oneBlog/" + url.PathEscape(articleID)
 		author := model.PublicDisplayName(model.StringValue(article, "USERNAME"))
+		if len(initial) < 6 {
+			initial = append(initial, map[string]string{
+				"GUID": articleID, "BLOG_TITLE": articleTitle, "USERNAME": author,
+				"CREATE_TIME": formatDate(model.Lookup(article, "CREATE_TIME")),
+			})
+		}
 		dateText := htmlstd.EscapeString(formatDate(model.Lookup(article, "CREATE_TIME")))
 		metaHTML := dateText
 		if author != "" {
@@ -404,6 +412,10 @@ func renderSEOHomeHTML(shell string, articles []map[string]any, topics homeTopic
 	}
 	if latest.Len() == 0 {
 		latest.WriteString(`<li>暂时还没有公开文章</li>`)
+	}
+	// json.Marshal 默认转义 HTML 特殊字符，标题中的标签不能提前结束 script。
+	if data, err := json.Marshal(initial); err == nil {
+		head += `<script type="application/json" id="yns-home-latest">` + string(data) + `</script>`
 	}
 
 	body := fmt.Sprintf(`<main class="seo-home-fallback">

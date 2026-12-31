@@ -47,10 +47,25 @@ func New(cfg *config.Config, repo *repository.SQLRepository, store cache.Store, 
 }
 
 func (s *Service) CurrentUser(c *gin.Context) (*model.User, error) {
+	if value, ok := c.Get(adminViewContext); ok {
+		target := value.(model.User)
+		return &target, nil
+	}
 	userID, ok := c.Get(middleware.UserIDContextKey)
 	if !ok || fmt.Sprint(userID) == "" {
 		// 白名单和 get 开头的接口不经过 JWT 中间件校验，这里补充解析，保证携带 Token 时也能识别当前用户
 		userID = s.userIDFromToken(c)
+	}
+	if userID == nil || fmt.Sprint(userID) == "" {
+		if c.GetHeader("Authorization") != "" {
+			return nil, fmt.Errorf("登录令牌无效")
+		}
+		user, err := s.Sessions.Get(c)
+		if err != nil {
+			return nil, fmt.Errorf("用户未登录!")
+		}
+		userID = user.GUID
+		c.Set(middleware.CredentialKey, security.CredentialVersion(user.PasswordSalt))
 	}
 	if fmt.Sprint(userID) != "" && userID != nil {
 		rows, err := s.Repo.Query(c.Request.Context(), "SELECT * FROM userInfo WHERE GUID = ? LIMIT 1", fmt.Sprint(userID))
@@ -61,10 +76,10 @@ func (s *Service) CurrentUser(c *gin.Context) (*model.User, error) {
 			return nil, fmt.Errorf("用户不存在")
 		}
 		user := model.UserFromRow(rows[0])
+		if user.IsBan == "1" || c.GetString(middleware.CredentialKey) != security.CredentialVersion(user.PasswordSalt) {
+			return nil, fmt.Errorf("登录已失效")
+		}
 		return &user, nil
-	}
-	if user, err := s.Sessions.Get(c); err == nil {
-		return user, nil
 	}
 	return nil, fmt.Errorf("用户未登录!")
 }
@@ -84,6 +99,7 @@ func (s *Service) userIDFromToken(c *gin.Context) any {
 	if err != nil || (s.Sessions != nil && s.Sessions.IsRevoked(c.Request.Context(), claims.Subject, claims.LoginAt)) {
 		return nil
 	}
+	c.Set(middleware.CredentialKey, claims.Credential)
 	return claims.Subject
 }
 

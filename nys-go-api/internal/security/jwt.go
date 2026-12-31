@@ -21,10 +21,11 @@ type JWT struct {
 
 // Claims 是 Token 中保存的信息。LoginAt 是最初登录的时间，续期时保持不变。
 type Claims struct {
-	Subject   string `json:"sub"`
-	IssuedAt  int64  `json:"iat"`
-	ExpiresAt int64  `json:"exp"`
-	LoginAt   int64  `json:"lat,omitempty"`
+	Subject    string `json:"sub"`
+	IssuedAt   int64  `json:"iat"`
+	ExpiresAt  int64  `json:"exp"`
+	LoginAt    int64  `json:"lat,omitempty"`
+	Credential string `json:"cv,omitempty"`
 }
 
 // NewJWT 创建签发器。maxTTL 小于 ttl 时按 ttl 处理（即不续期）。
@@ -45,13 +46,26 @@ func (j *JWT) Generate(subject string) (string, error) {
 
 // Issue 签发 Token：过期时间为“现在 + 空闲有效期”，但不超过“登录时间 + 绝对上限”。
 func (j *JWT) Issue(subject string, loginAt time.Time) (string, error) {
+	return j.IssueVersion(subject, loginAt, "")
+}
+
+// CredentialVersion 用随机密码盐标识密码版本，改密后旧令牌即使在缓存重启后也不能继续使用。
+func CredentialVersion(salt string) string {
+	if salt == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(salt))
+	return encodeSegment(sum[:])
+}
+
+func (j *JWT) IssueVersion(subject string, loginAt time.Time, version string) (string, error) {
 	now := time.Now()
 	expiresAt := now.Add(j.ttl)
 	if limit := loginAt.Add(j.maxTTL); expiresAt.After(limit) {
 		expiresAt = limit
 	}
 	header, _ := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
-	payload, err := json.Marshal(Claims{Subject: subject, IssuedAt: now.Unix(), ExpiresAt: expiresAt.Unix(), LoginAt: loginAt.Unix()})
+	payload, err := json.Marshal(Claims{Subject: subject, IssuedAt: now.Unix(), ExpiresAt: expiresAt.Unix(), LoginAt: loginAt.Unix(), Credential: version})
 	if err != nil {
 		return "", err
 	}

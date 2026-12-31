@@ -28,15 +28,15 @@
       <!-- 贴在旁边的便签，就是入口 -->
       <div class="notes">
         <p class="notes-intro"><span>学习之路不再孤单，</span><span>永远相信美好的事情即将发生</span></p>
-        <a href="/YnsStudyAi" class="note note-green" @click.prevent="buttonClick('ai')">
-          <span class="note-title">智能助手</span>
-        </a>
-        <a href="/ynsStudy/Home" class="note note-yellow" @click.prevent="buttonClick('article')">
-          <span class="note-title">内容社区</span>
-        </a>
-        <a href="/ynsStudy/About" class="note note-pink" @click.prevent="buttonClick('aboutWe')">
+        <RouterLink :to="{ name: 'Home' }" class="note note-green">
+          <span class="note-title">文章阅读</span>
+        </RouterLink>
+        <RouterLink :to="{ name: 'Notes' }" class="note note-yellow">
+          <span class="note-title">留言便签</span>
+        </RouterLink>
+        <RouterLink :to="{ name: 'About' }" class="note note-pink">
           <span class="note-title">关于我们</span>
-        </a>
+        </RouterLink>
       </div>
     </main>
 
@@ -105,7 +105,19 @@ const handleKey = (e) => {
 }
 
 // 最新文章
-const latestArticles = ref([])
+function takeInitialArticles() {
+  const node = document.getElementById('yns-home-latest')
+  if (!node) return null
+  node.remove()
+  try {
+    const rows = JSON.parse(node.textContent)
+    return Array.isArray(rows) && rows.every(row => row?.GUID) ? rows : null
+  } catch {
+    return null
+  }
+}
+const initialArticles = takeInitialArticles()
+const latestArticles = ref(initialArticles ?? [])
 const formatDay = (value) => (value ? String(value).slice(0, 10) : '')
 const loadLatestArticles = async () => {
   try {
@@ -120,20 +132,12 @@ const loadLatestArticles = async () => {
 
 onMounted(() => {
   window.addEventListener('keydown', handleKey)
-  loadLatestArticles()
+  if (!initialArticles) loadLatestArticles()
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', handleKey))
 
 const menuClick = (menu) => router.push({ name: menu.router })
 
-const buttonClick = (type) => {
-  const routes = {
-    ai: () => window.open(router.resolve({ name: 'YnsStudyAi' }).href, "YnsStudyAi"),
-    article: () => router.push({ name: "Home" }),
-    aboutWe: () => router.push({ name: "About" })
-  }
-  routes[type]?.()
-}
 </script>
 
 <style scoped>

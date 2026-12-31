@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	sessionKeyPrefix = "session:"
+	sessionKeyPrefix = "session:v2:"
 	// revokedKeyPrefix 记录某个用户“在此时间之前的登录全部作废”，用于修改密码、封禁后让所有设备退出。
 	revokedKeyPrefix = "session:revoked:"
 )
@@ -143,10 +143,10 @@ func (m *Manager) IsRevoked(ctx context.Context, userGUID string, loginAt int64)
 	}
 	value, err := m.store.Get(ctx, revokedKeyPrefix+userGUID)
 	if err != nil {
-		return false
+		return !errors.Is(err, cache.ErrNotFound)
 	}
 	revokedAt, err := strconv.ParseInt(value, 10, 64)
-	return err == nil && loginAt < revokedAt
+	return err != nil || loginAt < revokedAt
 }
 
 // current 读取当前请求的有效会话；会话过期或已被作废时清除 Cookie。

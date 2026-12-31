@@ -33,6 +33,8 @@ func TestAllCompatibilityRoutesAreRegistered(t *testing.T) {
 		registered[route.Path] = true
 	}
 	expected := []string{
+		"/blog-api/admin/startView", "/blog-api/admin/endView", "/blog-api/admin/resetPassword",
+		"/pub-api/login/requestOwnerRecovery", "/pub-api/login/recoverOwner",
 		"/health",
 		"/", "/oneBlog/:id", "/sitemap.xml", "/robots.txt", "/rss.xml",
 		"/pub-api/api/getCurrentCity", "/pub-api/api/getClientIpAddress",

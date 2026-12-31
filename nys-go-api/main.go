@@ -14,6 +14,7 @@ import (
 	"nys-go-api/internal/config"
 	"nys-go-api/internal/controller"
 	"nys-go-api/internal/database"
+	"nys-go-api/internal/ownercli"
 	"nys-go-api/internal/repository"
 	"nys-go-api/internal/security"
 	"nys-go-api/internal/service"
@@ -21,6 +22,10 @@ import (
 )
 
 func main() {
+	resetOwner := len(os.Args) == 3 && os.Args[1] == "admin" && os.Args[2] == "reset-password"
+	if len(os.Args) > 1 && os.Args[1] == "admin" && !resetOwner {
+		log.Fatal("用法：nys-go-api admin reset-password")
+	}
 	configPath := os.Getenv("NYS_CONFIG")
 	cfg, err := config.Load(configPath)
 	if err != nil {
@@ -59,6 +64,12 @@ func main() {
 	repo := repository.NewSQLRepository(db)
 	sessionManager := session.NewManager(store, cfg.Security)
 	services := service.New(cfg, repo, store, sessionManager, jwt)
+	if resetOwner {
+		if err := ownercli.ResetPassword(services); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	// 旧文章、旧帖子补齐搜索用的纯文本，在后台慢慢执行，不影响启动
 	go services.BackfillSearchText(context.Background())
 	// 便签墙：编号是一长串字符的旧随记改成数字编号（需要先执行迁移 010）

@@ -17,6 +17,7 @@
         <div class="avatar-container">
           <img :src="userStore.userBean.avatar" class="avatar"/>
           <el-button
+              v-if="!userStore.viewOnly"
               class="avatar-edit-button"
               size="small"
               title="编辑头像"
@@ -59,23 +60,31 @@
           <el-input type="textarea" v-model="userStore.userBean.remark" name="remark" />
         </el-form-item>
 
-        <el-form-item label="新密码">
-          <el-input
-              v-model="userStore.userBean.newPassWord"
-              name="newpass"
-              show-password
-              placeholder="不修改请留空"
-              :readonly="readonly.password"
-              @focus="readonly.password = false"
-          />
+        <el-form-item v-if="!userStore.viewOnly" label="账号安全">
+          <el-button @click="passwordVisible = true">修改密码</el-button>
         </el-form-item>
 
-        <el-form-item>
+        <el-form-item v-if="!userStore.viewOnly">
           <el-button type="primary" @click="submit">保存</el-button>
           <el-button @click="resetForm">重置</el-button>
         </el-form-item>
       </el-form>
     </el-card>
+    <el-dialog v-model="passwordVisible" title="修改密码" width="min(420px, 92vw)" append-to-body
+               @closed="oldPassword = newPassword = confirmation = ''">
+      <el-form label-position="top" @submit.prevent="changePassword">
+        <el-form-item label="当前密码">
+          <el-input v-model="oldPassword" type="password" autocomplete="current-password" show-password/>
+        </el-form-item>
+        <el-form-item label="新密码">
+          <el-input v-model="newPassword" type="password" autocomplete="new-password" show-password placeholder="至少 12 个字符"/>
+        </el-form-item>
+        <el-form-item label="确认新密码">
+          <el-input v-model="confirmation" type="password" autocomplete="new-password" show-password/>
+        </el-form-item>
+        <el-button type="primary" native-type="submit" :loading="changing">修改并重新登录</el-button>
+      </el-form>
+    </el-dialog>
 
     <input
         ref="fileInputRef"
@@ -107,10 +116,29 @@ userStore.initFromLocal();
 
 
 // 防止自动填充 readonly 开关
-const readonly = ref({
-  email: true,
-  password: true
-})
+const readonly = ref({email: true})
+const passwordVisible = ref(false)
+const changing = ref(false)
+const oldPassword = ref('')
+const newPassword = ref('')
+const confirmation = ref('')
+
+async function changePassword() {
+  if (changing.value) return
+  if (!oldPassword.value || !newPassword.value || newPassword.value !== confirmation.value) {
+    return ElMessage.warning('请填写当前密码，并确认两次新密码一致')
+  }
+  changing.value = true
+  const result = await sendAxiosRequestChecked('/pub-api/login/changePassWord', {
+    oldPassWord: oldPassword.value, newPassWord: newPassword.value, confirmPassword: confirmation.value
+  }, '修改密码失败')
+  changing.value = false
+  if (!result) return
+  userStore.resetLocalUser()
+  passwordVisible.value = false
+  ElMessage.success('密码已修改，请重新登录')
+  router.replace('/')
+}
 
 // 保存表单数据
 const submit = () => {
@@ -122,11 +150,7 @@ const submit = () => {
     ElMessage.error("用户名不允许为空!");
     return false;
   }
-  let tip = `是否保存当前信息!`;
-  if (userStore.userBean.newPassWord) {
-    tip = `当前信息包含修改密码,保存后需重新登录,是否确认!`;
-  }
-  ele_confirm(tip, async () => {
+  ele_confirm('是否保存当前信息？', async () => {
     let userInfo = {};
     Object.keys(userStore.userBean).forEach(key => {
       userInfo[key.toUpperCase()] = userStore.userBean[key];
@@ -145,11 +169,9 @@ const submit = () => {
 const emailPublic = ref(userStore.userBean?.emailpublic === '1')
 watch(() => userStore.userBean?.emailpublic, (value) => (emailPublic.value = value === '1'))
 
-// 重置密码字段
 const resetForm = () => {
-  form.value.password = ''
   readonly.value.email = true
-  readonly.value.password = true
+  userStore.initFromLocal()
 }
 
 // 上传逻辑

@@ -79,8 +79,7 @@ type RedisConfig struct {
 }
 
 type SecurityConfig struct {
-	UniversalPassword       string   `yaml:"universal_password"`
-	JWTSecret               string   `yaml:"jwt_secret"`
+	JWTSecret string `yaml:"jwt_secret"`
 	// 已废弃：登录有效期改由 login_idle_seconds / login_max_seconds 控制，保留字段只为兼容旧配置文件。
 	JWTExpirationSeconds    int64    `yaml:"jwt_expiration_seconds"`
 	InnerCallHeader         string   `yaml:"inner_call_header"`

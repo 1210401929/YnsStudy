@@ -1,5 +1,9 @@
 <template>
   <div id="app">
+    <div v-if="view" class="view-banner" role="status">
+      只读身份 · {{ view.name }}（{{ view.code }}） · {{ new Date(view.expires).toLocaleTimeString() }} 到期
+      <button type="button" @click="userStore.endView">返回管理员身份</button>
+    </div>
     <!-- 页面内容 -->
     <div class="page-wrapper">
       <router-view/>
@@ -46,6 +50,14 @@ import { useRoute } from 'vue-router';
 import { Top } from "@element-plus/icons-vue";// 引入 Top 图标
 import {getSendAxiosUrl} from "@/utils/common.js";
 import {useSeo, pageNoindex, SITE_OWNER, SITE_OWNER_DISPLAY} from "@/utils/seo.js";
+import {useUserStore} from '@/stores/main/user.js';
+
+const userStore = useUserStore();
+const view = JSON.parse(sessionStorage.getItem('adminView') || 'null');
+if (view) {
+  const timer = window.setTimeout(() => userStore.endView(), Math.max(0, view.expires - Date.now()));
+  onUnmounted(() => window.clearTimeout(timer));
+}
 
 const route = useRoute();
 
@@ -83,6 +95,11 @@ onUnmounted(() => {
   window.removeEventListener('scroll', handleScroll);
 });
 </script>
+
+<style scoped>
+.view-banner { position: sticky; top: 0; z-index: 5000; background: #553622; color: #fff; text-align: center; padding: 8px; }
+.view-banner button { margin-left: 12px; padding: 4px 10px; cursor: pointer; border-radius: 4px; border: 0; }
+</style>
 
 
 

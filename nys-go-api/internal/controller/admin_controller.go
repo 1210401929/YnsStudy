@@ -50,10 +50,19 @@ func (h *Controller) registerAdminRoutes(group *gin.RouterGroup) {
 			writeResult(c, h.service.ForceLogoutUser(c, stringParam(body, "userId")))
 		}
 	})
-	group.Any("/resetPassword", func(c *gin.Context) {
+	group.POST("/startView", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		if body, ok := requireBody(c); ok {
+			writeResult(c, h.service.StartAdminView(c, stringParam(body, "userId"), stringParam(body, "adminPassword")))
+		}
+	})
+	// 带有效身份标识的退出请求由 AdminView 中间件处理。
+	group.POST("/endView", func(c *gin.Context) { c.AbortWithStatus(403) })
+	group.POST("/resetPassword", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
 		body, ok := requireBody(c)
 		if ok {
-			writeResult(c, h.service.ResetUserPassword(c, stringParam(body, "userId")))
+			writeResult(c, h.service.ResetUserPassword(c, stringParam(body, "userId"), stringParam(body, "adminPassword")))
 		}
 	})
 

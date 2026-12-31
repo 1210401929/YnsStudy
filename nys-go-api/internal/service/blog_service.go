@@ -214,7 +214,7 @@ WHERE b.GUID = ? AND (b.USERCODE = ? OR b.BLOG_TYPE = 'public')`
 	if err != nil {
 		return dbFailure("查询文章", err)
 	}
-	if len(rows) > 0 {
+	if _, viewing := c.Get(adminViewContext); len(rows) > 0 && !viewing {
 		_, _ = s.Repo.Exec(contextOf(c), "UPDATE blogInfo SET VIEW_PAGE = COALESCE(VIEW_PAGE, 0) + 1 WHERE GUID = ?", blogID)
 	}
 	s.attachTags(contextOf(c), TagTargetBlog, rows)
@@ -252,7 +252,7 @@ LIMIT 1`, strings.TrimSpace(blogID))
 }
 
 // GetAllBlogs 是首页的公开文章列表，可按关键词和标签筛选（两者可以同时使用）
-func (s *Service) GetAllBlogs(ctx context.Context, page, pageSize int, keyword, tag string) model.Result {
+func (s *Service) GetAllBlogs(ctx context.Context, page, pageSize int, keyword, tag string, cardsOnly bool) model.Result {
 	page, pageSize = normalizePage(page, pageSize)
 	if pageSize > 50 {
 		pageSize = 50
@@ -276,7 +276,15 @@ func (s *Service) GetAllBlogs(ctx context.Context, page, pageSize int, keyword, 
 		countArgs = append(countArgs, name)
 	}
 	listArgs = append(listArgs, pageSize, (page-1)*pageSize)
-	rows, err := s.Repo.Query(ctx, "SELECT b.*, u.AVATAR, u.USERNUM FROM blogInfo b LEFT JOIN userInfo u ON b.USERCODE = u.CODE"+where+" ORDER BY b.CREATE_TIME DESC LIMIT ? OFFSET ?", listArgs...)
+	columns := "b.*"
+	if cardsOnly {
+		// 正文用于生成摘要与封面，不再额外读取全文搜索列。
+		columns = "b.GUID, b.BLOG_TITLE, b.USERNAME, b.CREATE_TIME, b.MAINTEXT"
+		if s.seriesReady(ctx) {
+			columns += ", b.SERIES_ID"
+		}
+	}
+	rows, err := s.Repo.Query(ctx, "SELECT "+columns+", u.AVATAR, u.USERNUM FROM blogInfo b LEFT JOIN userInfo u ON b.USERCODE = u.CODE"+where+" ORDER BY b.CREATE_TIME DESC LIMIT ? OFFSET ?", listArgs...)
 	if err != nil {
 		return dbFailure("查询文章", err)
 	}
@@ -703,6 +711,28 @@ func (s *Service) RemoveBlogReaction(c *gin.Context, blogID, reactionType string
 		return model.Failure("用户未登录!")
 	}
 	return s.ExecuteSQL(contextOf(c), "DELETE FROM blogGiveLike WHERE BLOGID = ? AND USERCODE = ? AND TYPE = ?", []any{blogID, user.Code, reactionType})
+}
+
+// BlogReactionSummary 只返回总数和当前用户的状态，不传输其他用户的互动明细。
+func (s *Service) BlogReactionSummary(c *gin.Context, blogID string) model.Result {
+	var code any // 游客使用 SQL NULL，不会匹配任何用户。
+	if user, err := s.CurrentUser(c); err == nil {
+		code = user.Code
+	}
+	rows, err := s.Repo.Query(contextOf(c), `SELECT
+COUNT(CASE WHEN TYPE = 'like' THEN 1 END) AS LIKES,
+COUNT(CASE WHEN TYPE = 'collect' THEN 1 END) AS COLLECTS,
+COUNT(CASE WHEN TYPE = 'like' AND USERCODE = ? THEN 1 END) AS MY_LIKES,
+COUNT(CASE WHEN TYPE = 'collect' AND USERCODE = ? THEN 1 END) AS MY_COLLECTS
+FROM blogGiveLike WHERE BLOGID = ?`, code, code, blogID)
+	if err != nil {
+		return dbFailure("查询点赞收藏统计", err)
+	}
+	row := rows[0]
+	return model.Success(map[string]any{
+		"likeCount": model.IntValue(row, "LIKES"), "collectCount": model.IntValue(row, "COLLECTS"),
+		"isLiked": model.IntValue(row, "MY_LIKES") > 0, "isCollected": model.IntValue(row, "MY_COLLECTS") > 0,
+	})
 }
 
 func (s *Service) GetBlogReactions(ctx context.Context, blogID, reactionType string) model.Result {

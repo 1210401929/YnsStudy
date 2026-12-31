@@ -135,6 +135,8 @@ export const sendAxiosRequest = async function (
         // 后端网关通过获取 Authorization 头来验证token
         config.headers['Authorization'] = userToken;
     }
+    const view = sessionStorage.getItem('adminView')
+    if (view) config.headers['X-Admin-View'] = JSON.parse(view).id
     const isForm = typeof FormData !== 'undefined' && data instanceof FormData
 
     /* ---------- 构造 payload ---------- */
@@ -196,7 +198,6 @@ export async function sendAxiosRequestChecked(url, data = {}, failMsg = '操作�
         }
         ElMessage.error(result?.errMsg || failMsg);
     } catch (e) {
-        console.error(failMsg, e);
         ElMessage.error(failMsg);
     }
     return null;
@@ -234,6 +235,8 @@ export function uploadFileWithProgress({
     if (userToken) {
         // 使用 setRequestHeader 设置 Token
         xhr.setRequestHeader('Authorization', userToken);
+        const view = sessionStorage.getItem('adminView')
+        if (view) xhr.setRequestHeader('X-Admin-View', JSON.parse(view).id)
     }
     // =======================================================
 

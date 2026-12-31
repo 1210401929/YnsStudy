@@ -56,6 +56,7 @@
                 <template v-if="userInfo.CODE !== adminUserCode">
                   <el-dropdown-item divided command="banComment">禁止评论</el-dropdown-item>
                   <el-dropdown-item command="forceLogout">强制下线</el-dropdown-item>
+                  <el-dropdown-item command="startView" :disabled="userInfo.ISBAN === '1'">以此身份进入（只读）</el-dropdown-item>
                   <el-dropdown-item command="resetPassword" class="text-danger">重置密码</el-dropdown-item>
                 </template>
               </el-dropdown-menu>
@@ -114,7 +115,7 @@
   </el-dialog>
 
   <!-- 重置密码结果：临时密码只显示这一次 -->
-  <el-dialog v-model="passwordVisible" title="密码已重置" width="420px" append-to-body :close-on-click-modal="false">
+  <el-dialog v-model="passwordVisible" title="密码已重置" width="min(420px, 92vw)" append-to-body :close-on-click-modal="false" @closed="passwordResult = {}">
     <p>已为 <b>{{ passwordResult.name }}</b>（账号 {{ passwordResult.account }}）生成临时密码，该用户所有设备已退出登录：</p>
     <div class="temp-password">{{ passwordResult.password }}</div>
     <p class="warn">关闭后将无法再次查看，请告知用户登录后尽快在个人中心修改密码。</p>
@@ -129,7 +130,7 @@
 import {ArrowDown, MoreFilled} from "@element-plus/icons-vue";
 import {onMounted, ref} from "vue";
 import {ele_confirm, getCurrentUserAdminObject, pubFormatDate, sendAxiosRequest, sendAxiosRequestChecked} from "@/utils/common.js";
-import {ElMessage} from "element-plus";
+import {ElMessage, ElMessageBox} from "element-plus";
 import {pubOpenUser} from "@/utils/blogUtil.js";
 import {useRouter} from "vue-router";
 import debounce from "lodash/debounce.js";
@@ -261,13 +262,27 @@ const forceLogout = (userInfo) => {
 
 const passwordVisible = ref(false);
 const passwordResult = ref({});
-const resetPassword = (userInfo) => {
-  ele_confirm(`确定重置【${userInfo.NAME}】的密码吗？原密码将失效，该用户所有设备会退出登录。`, async () => {
-    const result = await sendAxiosRequestChecked('/blog-api/admin/resetPassword', {userId: userInfo.GUID}, '重置密码失败');
-    if (!result) return;
-    passwordResult.value = {name: userInfo.NAME, ...result.result};
-    passwordVisible.value = true;
-  });
+const ownerAction = async (userInfo, action) => {
+  const viewing = action === 'startView';
+  const detail = viewing ? '将以该用户身份只读访问 15 分钟。' : '将生成临时密码，原密码作废，所有设备退出登录。';
+  const confirmation = await ElMessageBox.prompt(
+    `目标：${userInfo.NAME}（${userInfo.CODE}）。${detail}请输入你的站长密码。`,
+    viewing ? '验证身份并进入' : '重置用户密码',
+    {inputType: 'password', inputValidator: value => !!value || '请输入站长密码', confirmButtonText: '确认', cancelButtonText: '取消'}
+  ).catch(() => null);
+  if (!confirmation) return;
+  const result = await sendAxiosRequestChecked('/blog-api/admin/' + action, {
+    userId: userInfo.GUID, adminPassword: confirmation.value
+  }, '操作失败');
+  if (!result) return;
+  if (viewing) {
+    const {id, name, code, ttl} = result.result;
+    sessionStorage.setItem('adminView', JSON.stringify({id, name, code, expires: Date.now() + ttl * 1000}));
+    window.location.assign('/ynsStudy/MyBlog');
+    return;
+  }
+  passwordResult.value = {name: userInfo.NAME, ...result.result};
+  passwordVisible.value = true;
 };
 
 const copyPassword = async () => {
@@ -286,9 +301,10 @@ const banComment = (userInfo) => {
   banVisible.value = true;
 };
 
-const extraActions = {detail: openDetail, forceLogout, resetPassword, banComment};
+const extraActions = {detail: openDetail, forceLogout, banComment};
 
 const handleUserAction = (command, userInfo) => {
+  if (command === 'startView' || command === 'resetPassword') return ownerAction(userInfo, command);
   if (extraActions[command]) return extraActions[command](userInfo);
   const action = userActions[command];
   if (!action) return;

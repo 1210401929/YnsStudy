@@ -48,16 +48,11 @@ func (s *Service) superAdminCode() string {
 	return config.DefaultSuperAdminCode
 }
 
-// CurrentActor 返回当前登录用户及权限。会话里的用户信息可能是登录时的旧数据，
-// 这里按账号重新读取，保证刚被设置/撤销管理员、封禁的状态立即生效。
+// CurrentUser 已按 GUID 读取最新账号信息并验证凭据版本。
 func (s *Service) CurrentActor(c *gin.Context) (*Actor, bool) {
 	user, err := s.CurrentUser(c)
 	if err != nil || user == nil || user.Code == "" {
 		return nil, false
-	}
-	if rows, err := s.Repo.Query(contextOf(c), "SELECT * FROM userInfo WHERE CODE = ? LIMIT 1", user.Code); err == nil && len(rows) > 0 {
-		fresh := model.UserFromRow(rows[0])
-		user = &fresh
 	}
 	if user.IsBan == "1" {
 		return nil, false

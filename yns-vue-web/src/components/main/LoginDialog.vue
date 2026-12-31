@@ -84,6 +84,7 @@
           <el-form-item prop="password">
             <el-input v-model="form.password" type="password" placeholder="密码" show-password/>
           </el-form-item>
+          <div style="text-align:right; margin-bottom:12px"><OwnerRecovery/></div>
 
           <el-form-item>
             <el-button type="success" @click="onLogin" style="width: 100%;">登录</el-button>
@@ -265,6 +266,7 @@ import {useRouter} from "vue-router";
 import {ElMessage} from 'element-plus';
 import {getCurrentUserAdminObject, getSendAxiosUrl, OPEN_LOGIN_EVENT, pubFormatDate, sendAxiosRequest} from '@/utils/common.js';
 import {useUserStore} from '@/stores/main/user.js';
+import OwnerRecovery from './OwnerRecovery.vue';
 import {User, Bell} from '@element-plus/icons-vue';
 
 const router = useRouter();
@@ -505,6 +507,7 @@ const handleCommand = async (command) => {
     window.open(routeUrl, "sso");
     //退出登录
   } else if (command === 'logout') {
+    if (userStore.viewOnly) return userStore.endView();
     await userStore.clearUser();
     //跳转路由到欢迎页面  这里使用replace而不适用push的原因是,实现用户不能通过浏览器进行回退
     await router.replace({name: "Welcome"});

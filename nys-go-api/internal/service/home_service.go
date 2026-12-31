@@ -3,32 +3,33 @@ package service
 import (
 	"context"
 	"strconv"
+	"sync"
 
 	"nys-go-api/internal/model"
 )
 
 func (s *Service) GetHomeData(ctx context.Context) model.Result {
-	hotBlogs := s.getHotBlogs(ctx)
-	if hotBlogs.IsError {
-		return hotBlogs
-	}
-	hotFiles := s.SelectList(ctx, "SELECT * FROM fileInfo ORDER BY DOWNNUM DESC LIMIT 5", nil)
-	if hotFiles.IsError {
-		return hotFiles
-	}
+	// 两条独立查询链并行，单次请求最多使用两个数据库连接。
+	var side sync.WaitGroup
+	var hotBlogs, hotFiles model.Result
+	side.Go(func() {
+		hotBlogs = s.getHotBlogs(ctx)
+		hotFiles = s.SelectList(ctx, "SELECT GUID, ORIGINALFILENAME, DOWNNUM FROM fileInfo ORDER BY DOWNNUM DESC LIMIT 5", nil)
+	})
 	authors := s.GetHighQualityAuthors(ctx, 4)
-	if authors.IsError {
-		return authors
-	}
-	// 首页的标签筛选和标签云；读取失败只是不显示，不影响首页其他内容
 	blogTags, err := s.PopularBlogTags(ctx, 30)
 	if err != nil {
 		blogTags = []map[string]any{}
 	}
-	// 首页的“系列专栏”：文章最多的几个系列
 	blogSeries, err := s.PublicSeriesList(ctx, "", "hot", 5)
 	if err != nil {
 		blogSeries = []map[string]any{}
+	}
+	side.Wait()
+	for _, result := range []model.Result{hotBlogs, hotFiles, authors} {
+		if result.IsError {
+			return result
+		}
 	}
 	return model.Success(map[string]any{
 		"hotBlogData": hotBlogs.Result,
@@ -110,7 +111,7 @@ LIMIT ?`
 }
 
 func (s *Service) getHotBlogs(ctx context.Context) model.Result {
-	query := `SELECT b.*,
+	query := `SELECT b.GUID, b.BLOG_TITLE, b.USERNAME, b.VIEW_PAGE,
 COALESCE(c.COMMENT_COUNT, 0) AS COMMENT_COUNT,
 COALESCE(gl.LIKE_COUNT, 0) AS LIKE_COUNT,
 COALESCE(gl.COLLECT_COUNT, 0) AS COLLECT_COUNT,
@@ -127,12 +128,7 @@ LEFT JOIN (
 ) gl ON b.GUID = gl.BLOGID
 WHERE b.BLOG_TYPE = 'public'
 ORDER BY HOT_SCORE DESC LIMIT 10`
-	result := s.SelectList(ctx, query, nil)
-	// 热门列表只显示标题和数据，不需要正文
-	if rows, ok := result.Result.([]map[string]any); ok {
-		result.Result = stripSearchText(replaceTextWithSummary(rows, "MAINTEXT"))
-	}
-	return result
+	return s.SelectList(ctx, query, nil)
 }
 
 func parseLimit(value string, fallback int) int {

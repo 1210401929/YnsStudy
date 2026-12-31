@@ -35,7 +35,7 @@ func RenewLogin(jwt *security.JWT, sessions LoginSessions) gin.HandlerFunc {
 			if claims, err := jwt.Parse(token); err == nil &&
 				!sessions.IsRevoked(c.Request.Context(), claims.Subject, claims.LoginAt) &&
 				jwt.ShouldRenew(claims, time.Now()) {
-				if renewed, err := jwt.Issue(claims.Subject, time.Unix(claims.LoginAt, 0)); err == nil {
+				if renewed, err := jwt.IssueVersion(claims.Subject, time.Unix(claims.LoginAt, 0), claims.Credential); err == nil {
 					c.Header(RefreshTokenHeader, renewed)
 				}
 			}

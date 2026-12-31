@@ -70,10 +70,10 @@
         <div class="article-bottom-actions">
           <p class="end-mark">文章完</p>
           <ArticleSeriesBox :series="blogContent.SERIES" :current-guid="blogContent.GUID" placement="bottom"/>
-          <div class="bottom-action-buttons">
+          <div v-if="!userStore.viewOnly" class="bottom-action-buttons">
             <!-- 点过之后在按钮角上盖一个红章；按钮有折角裁切，章放在外层才不会被裁掉 -->
             <span class="stamp-holder">
-              <button type="button" class="j-button" :class="{ 'is-on': blogContent.$userIsLike }"
+              <button type="button" :disabled="reactionsLoading" class="j-button" :class="{ 'is-on': blogContent.$userIsLike }"
                       :title="blogContent.$userIsLike ? '再点一次取消点赞' : '点赞'" @click="handleLike">
                 👍 点赞 {{ blogLikeNum > 0 ? `(${blogLikeNum})` : '' }}
               </button>
@@ -81,7 +81,7 @@
             </span>
 
             <span class="stamp-holder">
-              <button type="button" class="j-button" :class="{ 'is-on': blogContent.$userIsCollect }"
+              <button type="button" :disabled="reactionsLoading" class="j-button" :class="{ 'is-on': blogContent.$userIsCollect }"
                       :title="blogContent.$userIsCollect ? '再点一次取消收藏' : '收藏'" @click="handleCollect">
                 <el-icon><Star/></el-icon>
                 收藏 {{ blogCollectNum > 0 ? `(${blogCollectNum})` : '' }}
@@ -175,6 +175,7 @@ import { getAvatarStyle } from "@/utils/avatarStyle.js";
 import { Star, Memo } from '@element-plus/icons-vue'
 import { ElMessage } from "element-plus";
 import debounce from 'lodash/debounce'
+import { loadArticle } from '@/utils/articleRequest.js'
 
 import {
   ele_confirm,
@@ -267,35 +268,51 @@ async function reloadSeries() {
   }
 }
 
+const reactionsLoading = ref(false);
+let loadVersion = 0;
+
 const loadContentAndComments = async (guid) => {
-  // 正文、点赞收藏只依赖文章 ID，两个请求同时发出；评论由评论组件自己加载
-  const [blogResult, reactionResult] = await Promise.all([
-    sendAxiosRequest("/blog-api/blog/getBlog", {blogId: guid}),
-    sendAxiosRequest("/blog-api/blog/getLikeAndCollectByBlogId", {blogId: guid}),
-  ]);
-  if (blogResult && !blogResult.isError && blogResult?.result?.[0]) {
-    blogContent.value = blogResult.result[0];
-  } else {
+  const version = ++loadVersion;
+  const stale = () => version !== loadVersion || contentGuid.value !== guid;
+  reactionsLoading.value = true;
+  const article = loadArticle(guid);
+  const reactions = sendAxiosRequest("/blog-api/blog/getLikeAndCollectByBlogId", {
+    blogId: guid, summaryOnly: true
+  }).catch(() => null);
+
+  const blogResult = await article;
+  if (stale()) return;
+  if (!blogResult || blogResult.isError || !blogResult.result?.[0]) {
+    reactionsLoading.value = false;
     ElMessage.error("该文章为私密或已删除");
     emit('not-found');
-    return false;
+    return;
   }
-  // 作者信息等由父组件加载，拿到正文就通知
+  blogLikeNum.value = blogCollectNum.value = 0;
+  blogContent.value = blogResult.result[0];
   emit('loaded', {blogContent: blogContent.value});
 
-  if (reactionResult && !reactionResult.isError) {
-    let userBean = userStore.userBean;
-    let likeNum = 0, collectNum = 0;
-    reactionResult.result.forEach(item => {
-      if (item["TYPE"] === "like") likeNum++;
-      else if (item["TYPE"] === "collect") collectNum++;
-      if (userBean && item["USERCODE"] === userBean.code) {
-        if (item["TYPE"] === "like") blogContent.value.$userIsLike = true;
-        else if (item["TYPE"] === "collect") blogContent.value.$userIsCollect = true;
+  const response = await reactions;
+  if (stale()) return;
+  reactionsLoading.value = false;
+  if (!response || response.isError || !response.result) return;
+  const summary = response.result;
+  if (Array.isArray(summary)) {
+    // 兼容尚未支持 summaryOnly 的旧服务。
+    const code = userStore.userBean?.code;
+    for (const item of summary) {
+      if (item.TYPE === 'like') blogLikeNum.value++;
+      if (item.TYPE === 'collect') blogCollectNum.value++;
+      if (code && item.USERCODE === code) {
+        if (item.TYPE === 'like') blogContent.value.$userIsLike = true;
+        if (item.TYPE === 'collect') blogContent.value.$userIsCollect = true;
       }
-    });
-    blogLikeNum.value = likeNum;
-    blogCollectNum.value = collectNum;
+    }
+  } else {
+    blogLikeNum.value = summary.likeCount;
+    blogCollectNum.value = summary.collectCount;
+    blogContent.value.$userIsLike = summary.isLiked;
+    blogContent.value.$userIsCollect = summary.isCollected;
   }
 };
 
@@ -310,6 +327,7 @@ const readingStats = computed(() => {
 });
 
 const canEditOrDelete = computed(() => {
+  if (userStore.viewOnly) return false;
   if (!blogContent.value.USERCODE || !userStore.userBean?.code) return false;
   const currentUser = userStore.userBean;
   const adminObj = getCurrentUserAdminObject();
@@ -404,6 +422,8 @@ const selectFromDrawer = (anchorId) => {
 };
 
 onUnmounted(() => {
+  loadVersion++;
+  loadContentAndCommentsDebounced.cancel();
   if (observer) observer.disconnect();
 });
 
@@ -454,7 +474,7 @@ const loadContentAndCommentsDebounced = debounce((guid) => {
 }, 100);
 
 if (contentGuid.value) {
-  loadContentAndCommentsDebounced(contentGuid.value);
+  loadContentAndComments(contentGuid.value);
 }
 
 watch(() => props.blogId, (newGuid) => {

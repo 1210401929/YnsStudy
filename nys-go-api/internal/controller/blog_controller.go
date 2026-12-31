@@ -195,7 +195,7 @@ func (h *Controller) getAllBlogs(c *gin.Context) {
 	if !ok {
 		return
 	}
-	writeResult(c, h.service.GetAllBlogs(c.Request.Context(), intParam(body, "page", 1), intParam(body, "pageSize", 10), stringParam(body, "keyword"), stringParam(body, "tag")))
+	writeResult(c, h.service.GetAllBlogs(c.Request.Context(), intParam(body, "page", 1), intParam(body, "pageSize", 10), stringParam(body, "keyword"), stringParam(body, "tag"), asBoolValue(body["cardsOnly"])))
 }
 
 func (h *Controller) addBlogComment(c *gin.Context) {
@@ -221,6 +221,10 @@ func (h *Controller) blogReaction(c *gin.Context, reactionType string, remove bo
 func (h *Controller) getBlogReactions(c *gin.Context, reactionType string) {
 	body, ok := requireBody(c)
 	if !ok {
+		return
+	}
+	if reactionType == "" && asBoolValue(body["summaryOnly"]) {
+		writeResult(c, h.service.BlogReactionSummary(c, stringParam(body, "blogId")))
 		return
 	}
 	writeResult(c, h.service.GetBlogReactions(c.Request.Context(), stringParam(body, "blogId"), reactionType))

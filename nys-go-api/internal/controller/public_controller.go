@@ -25,7 +25,17 @@ func (h *Controller) registerPublicRoutes(router *gin.Engine) {
 	login.Any("/logout", func(c *gin.Context) { writeResult(c, h.service.Logout(c)) })
 	login.Any("/loginUser", h.loginUser)
 	login.Any("/checkUserLogin", func(c *gin.Context) { writeResult(c, h.service.CheckUserLogin(c)) })
-	login.Any("/changePassWord", h.changePassword)
+	login.POST("/changePassWord", h.changePassword)
+	login.POST("/requestOwnerRecovery", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		writeResult(c, h.service.RequestOwnerRecovery(c))
+	})
+	login.POST("/recoverOwner", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		if body, ok := requireBody(c); ok {
+			writeResult(c, h.service.RecoverOwner(c, stringParam(body, "code"), stringParam(body, "newPassword")))
+		}
+	})
 	login.Any("/register", h.register)
 	login.Any("/changeUserInfo", h.changeUserInfo)
 	login.Any("/deleteUserAvatarFile", h.deleteUserAvatar)
@@ -79,14 +89,9 @@ func (h *Controller) loginUser(c *gin.Context) {
 }
 
 func (h *Controller) changePassword(c *gin.Context) {
-	body, _ := readBody(c)
-	value := func(key string) string {
-		if result := stringParam(body, key); result != "" {
-			return result
-		}
-		return c.Query(key)
+	if body, ok := requireBody(c); ok {
+		writeResult(c, h.service.ChangePassword(c, stringParam(body, "oldPassWord"), stringParam(body, "newPassWord"), stringParam(body, "confirmPassword")))
 	}
-	writeResult(c, h.service.ChangePassword(c, value("oldPassWord"), value("newPassWord"), value("confirmPassword")))
 }
 
 func (h *Controller) register(c *gin.Context) {

@@ -31,12 +31,12 @@
 
   <div v-if="isInitialized && blogContentStore.blogContents.length === 0" class="guide-tip">
     <div class="guide-box">
-      <span>暂无文章，点击右下角按钮发布你的第一篇文章！</span>
-      <div class="arrow-down"></div>
+      <span>{{ userStore.viewOnly ? '该用户暂无文章' : '暂无文章，点击右下角按钮发布你的第一篇文章！' }}</span>
+      <div v-if="!userStore.viewOnly" class="arrow-down"></div>
     </div>
   </div>
 
-  <div class="fab-actions">
+  <div v-if="!userStore.viewOnly" class="fab-actions">
     <el-button v-if="canAutoPublish" :icon="MagicStick" class="fab-button ai-fab-button" @click="aiTaskVisible = true">
       AI 自动发文章
     </el-button>

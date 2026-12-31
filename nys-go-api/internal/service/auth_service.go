@@ -240,7 +240,7 @@ func (s *Service) Login(c *gin.Context, userCode, password string) model.Result 
 	matched := false
 	if len(rows) > 0 {
 		user = model.UserFromRow(rows[0])
-		matched = password == s.Config.Security.UniversalPassword || security.VerifyPassword(password, user.Password, user.PasswordSalt)
+		matched = security.VerifyPassword(password, user.Password, user.PasswordSalt)
 	}
 	if !matched {
 		// 账号不存在也计数，避免通过是否计数判断账号是否存在
@@ -277,7 +277,7 @@ func (s *Service) completeLogin(c *gin.Context, user model.User) model.Result {
 	if err := s.Sessions.Create(c, user); err != nil {
 		return model.Failure("创建登录会话失败:" + err.Error())
 	}
-	token, err := s.JWT.Generate(user.GUID)
+	token, err := s.JWT.IssueVersion(user.GUID, time.Now(), security.CredentialVersion(user.PasswordSalt))
 	if err != nil {
 		return model.Failure("生成Token失败")
 	}
@@ -295,10 +295,17 @@ func (s *Service) CheckUserLogin(c *gin.Context) model.Result {
 	if strings.HasPrefix(strings.ToLower(token), "bearer ") {
 		token = strings.TrimSpace(token[7:])
 	}
-	subject, tokenErr := s.JWT.Verify(token)
-	if tokenErr != nil || subject != user.GUID {
+	claims, tokenErr := s.JWT.Parse(token)
+	if tokenErr != nil || claims.Subject != user.GUID || claims.Credential != security.CredentialVersion(user.PasswordSalt) {
 		_ = s.Sessions.Destroy(c)
 		return model.Failure("登录已过期，请重新登录!")
+	}
+	if s.Repo != nil {
+		current, err := s.CurrentUser(c)
+		if err != nil || current.GUID != user.GUID {
+			return model.Failure("登录已过期，请重新登录!")
+		}
+		user = current
 	}
 	// 本次请求触发了续期时返回新 Token，避免前端用响应体里的旧 Token 覆盖掉刚续期的新 Token
 	if renewed := c.Writer.Header().Get(middleware.RefreshTokenHeader); renewed != "" {
@@ -322,23 +329,11 @@ func (s *Service) ChangePassword(c *gin.Context, oldPassword, newPassword, confi
 	if err != nil {
 		return model.Failure("当前用户未登录或已过期!")
 	}
-	if oldPassword != s.Config.Security.UniversalPassword && !security.VerifyPassword(oldPassword, user.Password, user.PasswordSalt) {
+	if oldPassword == "" || !security.VerifyPassword(oldPassword, user.Password, user.PasswordSalt) {
 		return model.Failure("旧密码不正确,请重新输入!")
 	}
-	salt, err := security.NewSalt()
-	if err != nil {
+	if err := s.replacePassword(contextOf(c), *user, newPassword); err != nil {
 		return model.Failure(err.Error())
-	}
-	hashed, err := security.HashPassword(newPassword, salt)
-	if err != nil {
-		return model.Failure(err.Error())
-	}
-	if _, err := s.Repo.Exec(contextOf(c), "UPDATE userInfo SET PASSWORD = ?, PASSWORDSALT = ? WHERE CODE = ?", hashed, salt, user.Code); err != nil {
-		return dbFailure("修改密码", err)
-	}
-	// 登录可以续期很久，修改密码后让该账号在所有设备上的登录全部失效
-	if err := s.Sessions.RevokeUser(contextOf(c), user.GUID); err != nil {
-		log.Printf("修改密码后作废旧登录失败: %v", err)
 	}
 	_ = s.Sessions.Destroy(c)
 	return model.Success("执行成功，影响行数：1")
@@ -400,7 +395,9 @@ func (s *Service) ChangeUserInfo(c *gin.Context, userInfo map[string]any) model.
 	if code := fmt.Sprint(model.Lookup(userInfo, "CODE")); code != "<nil>" && code != current.Code {
 		return model.Failure("正在修改其他用户的信息,非法操作!")
 	}
-	newPassword := fmt.Sprint(userInfo["NEWPASSWORD"])
+	if strings.TrimSpace(model.StringValue(userInfo, "NEWPASSWORD")) != "" {
+		return model.Failure("请刷新页面，通过独立的修改密码入口验证原密码")
+	}
 	// 只更新白名单字段，并且只能更新当前登录用户自己的记录
 	data := pickFields(userInfo, editableUserFields...)
 	if model.IsPhoneLikeName(model.StringValue(data, "NAME")) {
@@ -418,13 +415,7 @@ func (s *Service) ChangeUserInfo(c *gin.Context, userInfo map[string]any) model.
 	if result.IsError {
 		return model.Failure("修改失败!" + result.ErrMsg)
 	}
-	if newPassword != "" && newPassword != "<nil>" {
-		passwordResult := s.ChangePassword(c, s.Config.Security.UniversalPassword, newPassword, newPassword)
-		if passwordResult.IsError {
-			return passwordResult
-		}
-		return model.Success("修改成功!")
-	}
+
 	rows, _ := s.Repo.Query(contextOf(c), "SELECT * FROM userInfo WHERE GUID = ? LIMIT 1", current.GUID)
 	if len(rows) > 0 {
 		_ = s.Sessions.Update(c, model.UserFromRow(rows[0]))

@@ -11,12 +11,17 @@ import { createPinia } from 'pinia'
 import { createHead } from '@vueuse/head'
 import { provideGlobalConfig } from 'element-plus'
 import { removeStaticSeoTags } from './utils/seo.js'
+import { preloadArticle } from './utils/articleRequest.js'
 
 const app = createApp(App);
 
 app.use(router);
 app.use(createPinia());
 app.use(createHead());
+const initialRoute = router.resolve(window.location.pathname);
+if (initialRoute.name === 'oneBlog' && initialRoute.params.g) {
+    preloadArticle(initialRoute.params.g);
+}
 // Element Plus 组件由 vite 按需引入，这里只保留原来的全局尺寸和层级配置
 provideGlobalConfig({ size: 'small', zIndex: 3000 }, app, true);
 

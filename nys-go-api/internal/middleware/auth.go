@@ -11,6 +11,7 @@ import (
 )
 
 const UserIDContextKey = "authenticated_user_id"
+const CredentialKey = "credential_version"
 
 // Auth 校验 Token；sessions 用于识别已被作废（修改密码、封禁）的登录，传 nil 时不检查。
 func Auth(cfg config.SecurityConfig, jwt *security.JWT, sessions LoginSessions) gin.HandlerFunc {
@@ -20,7 +21,7 @@ func Auth(cfg config.SecurityConfig, jwt *security.JWT, sessions LoginSessions) 
 			c.Next()
 			return
 		}
-		if c.GetHeader(cfg.InnerCallHeader) == cfg.InnerCallSecret {
+		if cfg.InnerCallSecret != "" && c.GetHeader(cfg.InnerCallHeader) == cfg.InnerCallSecret {
 			c.Next()
 			return
 		}
@@ -42,6 +43,7 @@ func Auth(cfg config.SecurityConfig, jwt *security.JWT, sessions LoginSessions) 
 		}
 		userID := claims.Subject
 		c.Set(UserIDContextKey, userID)
+		c.Set(CredentialKey, claims.Credential)
 		c.Request.Header.Set("X-User-Id", userID)
 		c.Next()
 	}
@@ -50,6 +52,8 @@ func Auth(cfg config.SecurityConfig, jwt *security.JWT, sessions LoginSessions) 
 // builtinPublicPaths 是无需登录即可访问的地址，写在代码里，新增功能时不用再改服务器上的 config.yaml。
 // 便签墙：随记页面由 Go 输出首屏；匿名访客可以评论随记、在留言板留言（服务层会做频率、评论限制和违禁词检查）。
 var builtinPublicPaths = []string{
+	"/pub-api/login/requestOwnerRecovery",
+	"/pub-api/login/recoverOwner",
 	"/note/**",
 	// 文章标签页、系列页由 Go 输出首屏
 	"/tag/**",

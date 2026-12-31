@@ -60,7 +60,7 @@ func TestRenewLoginIssuesNewTokenAfterHalf(t *testing.T) {
 	router := newRenewRouter(jwt, sessions)
 
 	loginAt := time.Now()
-	token, err := jwt.Issue("user-guid", loginAt)
+	token, err := jwt.IssueVersion("user-guid", loginAt, "test-version")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +75,9 @@ func TestRenewLoginIssuesNewTokenAfterHalf(t *testing.T) {
 	}
 	if loginAtOf(t, renewed) != loginAt.Unix() {
 		t.Fatal("新 Token 应保留原来的登录时间，绝对上限才能生效")
+	}
+	if claims, err := jwt.Parse(renewed); err != nil || claims.Credential != "test-version" {
+		t.Fatal("续期必须保留密码版本")
 	}
 	if sessions.touched != 1 {
 		t.Fatal("请求时应尝试续期会话")

@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"nys-go-api/internal/model"
-	"nys-go-api/internal/security"
 )
 
 // 超级管理员后台：数据概览、评论与留言、用户管理。所有接口都只允许超级管理员调用。
@@ -380,7 +379,11 @@ func (s *Service) ForceLogoutUser(c *gin.Context, userID string) model.Result {
 }
 
 // ResetUserPassword 为用户生成一个随机临时密码（只返回这一次），并让其所有登录失效。
-func (s *Service) ResetUserPassword(c *gin.Context, userID string) model.Result {
+func (s *Service) ResetUserPassword(c *gin.Context, userID, adminPassword string) model.Result {
+	actor, failure := s.verifyOwner(c, adminPassword)
+	if failure != nil {
+		return *failure
+	}
 	row, failure := s.adminTargetUser(c, userID)
 	if failure != nil {
 		return *failure
@@ -392,24 +395,10 @@ func (s *Service) ResetUserPassword(c *gin.Context, userID string) model.Result 
 	if err != nil {
 		return model.Failure("生成临时密码失败")
 	}
-	salt, err := security.NewSalt()
-	if err != nil {
+	if err := s.replacePassword(contextOf(c), model.UserFromRow(row), temporary); err != nil {
 		return model.Failure(err.Error())
 	}
-	hashed, err := security.HashPassword(temporary, salt)
-	if err != nil {
-		return model.Failure(err.Error())
-	}
-	ctx := contextOf(c)
-	guid := model.StringValue(row, "GUID")
-	if _, err := s.Repo.Exec(ctx, "UPDATE userInfo SET PASSWORD = ?, PASSWORDSALT = ? WHERE GUID = ?", hashed, salt, guid); err != nil {
-		return dbFailure("重置密码", err)
-	}
-	if err := s.Sessions.RevokeUser(ctx, guid); err != nil {
-		log.Printf("重置密码后作废旧登录失败: %v", err)
-	}
-	// 日志里不记录临时密码本身
-	s.recordAdminAction(c, nil, AdminActionResetPassword, userLabel(row), "重置为临时密码")
+	s.recordAdminAction(c, actor, AdminActionResetPassword, userLabel(row), "重置为临时密码")
 	return model.Success(map[string]any{
 		"password": temporary,
 		"account":  model.StringValue(row, "CODE"),
