@@ -72,6 +72,9 @@ func main() {
 	}
 	// 旧文章、旧帖子补齐搜索用的纯文本，在后台慢慢执行，不影响启动
 	go services.BackfillSearchText(context.Background())
+	summaryContext, stopSummaries := context.WithCancel(context.Background())
+	defer stopSummaries()
+	go services.BackfillBlogSummaries(summaryContext)
 	// 便签墙：编号是一长串字符的旧随记改成数字编号（需要先执行迁移 010）
 	go services.RenumberLegacyNotes(context.Background())
 	// 以前手机号自动注册的账号默认密码是 123456，启动时换成随机密码
@@ -102,6 +105,7 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
+	stopSummaries()
 	stopAIArticles()
 
 	shutdownContext, shutdownCancel := context.WithTimeout(context.Background(), time.Duration(cfg.Server.ShutdownTimeoutSec)*time.Second)

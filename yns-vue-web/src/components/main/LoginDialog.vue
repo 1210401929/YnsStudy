@@ -30,7 +30,7 @@
           <el-dropdown @command="handleCommand">
     <span class="el-dropdown-link login-button" style="display: flex; align-items: center; gap: 8px;">
                     <el-avatar
-                        :src="userStore.userBean.avatar"
+                        :src="thumbnail(userStore.userBean.avatar, 160)"
                         size="large"
                         class="dropdown-avatar"
                         alt="用户头像"
@@ -84,7 +84,7 @@
           <el-form-item prop="password">
             <el-input v-model="form.password" type="password" placeholder="密码" show-password/>
           </el-form-item>
-          <div style="text-align:right; margin-bottom:12px"><OwnerRecovery/></div>
+          <div v-if="showOwnerRecovery" style="text-align:right; margin-bottom:12px"><OwnerRecovery/></div>
 
           <el-form-item>
             <el-button type="success" @click="onLogin" style="width: 100%;">登录</el-button>
@@ -261,7 +261,8 @@
 </template>
 
 <script setup>
-import {onBeforeUnmount, onMounted, ref} from 'vue';
+import { thumbnail } from '@/utils/thumbnail.js'
+import {onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import {useRouter} from "vue-router";
 import {ElMessage} from 'element-plus';
 import {getCurrentUserAdminObject, getSendAxiosUrl, OPEN_LOGIN_EVENT, pubFormatDate, sendAxiosRequest} from '@/utils/common.js';
@@ -313,12 +314,21 @@ userStore.initFromLocal();
 // 原始账号登录
 const formRef = ref();
 const form = ref({username: '', password: ''});
+const showOwnerRecovery = ref(false);
+let loginAttempt = 0;
+// 切换账号或重新打开登录框后，忽略上一次请求迟到的找回提示。
+watch([visible, () => form.value.username], () => {
+  loginAttempt++;
+  showOwnerRecovery.value = false;
+}, {flush: 'sync'});
 const rules = {
   username: [{required: true, message: '请输入用户名', trigger: 'blur'}],
   password: [{required: true, message: '请输入密码', trigger: 'blur'}]
 };
 
 const onLogin = async () => {
+  const attempt = ++loginAttempt;
+  showOwnerRecovery.value = false;
   try {
     //执行表单验证
     const valid = await new Promise((resolve, reject) => {
@@ -330,7 +340,6 @@ const onLogin = async () => {
         userName: username,
         passWord: password
       });
-      debugger;
       if (result && result.result && !result.isError) {
         userStore.setUser(result.result);
         ElMessage.success('登录成功！');
@@ -339,7 +348,9 @@ const onLogin = async () => {
         visible.value = false;
 
       } else {
-        ElMessage.error(result.errMsg);
+        if (attempt !== loginAttempt) return;
+        showOwnerRecovery.value = result?.isError === true && result.result?.showOwnerRecovery === true;
+        ElMessage.error(result?.errMsg || '登录失败，请重试');
       }
     }
   } catch {

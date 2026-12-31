@@ -84,9 +84,9 @@ export default defineConfig(({ mode }) => {
     const baseConfig = {
         plugins: [
             vue(),
-            // Element Plus 组件按需引入；样式仍由 main.js 全量引入，保证手账主题覆盖顺序不变
+            // 组件及其依赖样式随路由加载，命令式服务在 main.js 中单独引入。
             Components({
-                resolvers: [ElementPlusResolver({ importStyle: false })],
+                resolvers: [ElementPlusResolver({ importStyle: 'css' })],
                 dts: false
             }),
             luluExternalAssetsPlugin()
@@ -128,6 +128,10 @@ export default defineConfig(({ mode }) => {
             port: 8080,
             open: false,
             proxy: {
+                '/uploadFile/': {
+                    target: 'http://localhost:8889',
+                    changeOrigin: true
+                },
                 '/pub-api': {
                     target: 'http://localhost:8889',
                     changeOrigin: true,

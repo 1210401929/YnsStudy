@@ -63,52 +63,18 @@ func (h *Controller) indexNowKey(c *gin.Context) {
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(strings.TrimSpace(h.service.Config.SEO.IndexNowKey)))
 }
 
-// homeTopics 是根地址首屏里的专题入口：热门标签和文章系列
-type homeTopics struct {
-	Tags   []map[string]any // 名字 NAME、公开文章数 TOTAL
-	Series []map[string]any // 编号 ID、名称 TITLE、作者 USERNAME、公开文章数 ARTICLE_COUNT
-}
-
-const (
-	homeTopicTagLimit    = 20
-	homeTopicSeriesLimit = 6
-)
-
-// homeTopics 读取首屏的专题入口。只取达到收录标准（公开文章不少于 2 篇）的标签和系列，
-// 首页不链接到 noindex 页面；查询失败时这一块不显示，不影响首页其他内容。
-func (h *Controller) homeTopics(c *gin.Context) homeTopics {
-	ctx := c.Request.Context()
-	var topics homeTopics
-	if tags, err := h.service.GetIndexableBlogTags(ctx); err == nil {
-		if len(tags) > homeTopicTagLimit {
-			tags = tags[:homeTopicTagLimit]
-		}
-		topics.Tags = tags
-	}
-	if series, err := h.service.PublicSeriesList(ctx, "", "hot", 50); err == nil {
-		for _, row := range series {
-			if len(topics.Series) == homeTopicSeriesLimit {
-				break
-			}
-			if model.IntValue(row, "ARTICLE_COUNT") >= service.SeriesIndexableMin {
-				topics.Series = append(topics.Series, row)
-			}
-		}
-	}
-	return topics
-}
+type homeTopics = service.HomeTopics
 
 // seoHome 为根路径输出站点介绍和最新公开文章链接。
 // Vue 启动后仍会接管页面；不执行 JavaScript 的抓取器也能理解站点主题并发现新文章。
 func (h *Controller) seoHome(c *gin.Context) {
-	result := h.service.GetLatestBlogsForSEO(c.Request.Context(), 10)
+	result := h.service.GetHomeCover(c.Request.Context())
 	if result.IsError {
 		h.renderSEOStatusPage(c, http.StatusInternalServerError, "首页暂时无法访问", "服务器读取最新文章时出现异常，请稍后重试。")
 		return
 	}
-	articles, _ := result.Result.([]map[string]any)
-	owner := h.service.GetSiteOwner(c.Request.Context())
-	page := renderSEOHomeHTML(h.readFrontendShell(), articles, h.homeTopics(c), owner, h.service.Config)
+	cover := result.Result.(service.HomeCover)
+	page := renderSEOHomeHTML(h.readFrontendShell(), cover.Articles, cover.Topics, cover.Owner, h.service.Config)
 	cacheSeconds := h.service.Config.SEO.ResponseCacheSeconds
 	c.Header("Cache-Control", fmt.Sprintf("public, max-age=0, s-maxage=%d, stale-while-revalidate=60", cacheSeconds))
 	c.Header("X-Robots-Tag", "index, follow, max-image-preview:large, max-snippet:-1")

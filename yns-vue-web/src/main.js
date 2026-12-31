@@ -1,9 +1,10 @@
 import './css/main-css/main.css'
 import App from './App.vue'
 import router from './router'
-import 'element-plus/dist/index.css'
-// 霞鹜文楷屏幕阅读版（简体字形），按字符分片按需加载，用作手账风格的手写字体
-import 'lxgw-wenkai-screen-webfont/lxgwwenkaigbscreen.css'
+import 'element-plus/es/components/base/style/css'
+import 'element-plus/es/components/message/style/css'
+import 'element-plus/es/components/message-box/style/css'
+import 'element-plus/es/components/loading/style/css'
 // 手账风格公共样式，放在 Element Plus 之后以覆盖其主题变量
 import './css/journal.css'
 import { createApp } from 'vue'
@@ -12,6 +13,9 @@ import { createHead } from '@vueuse/head'
 import { provideGlobalConfig } from 'element-plus'
 import { removeStaticSeoTags } from './utils/seo.js'
 import { preloadArticle } from './utils/articleRequest.js'
+
+// 字体声明独立缓存，不阻塞应用挂载。保留原字体的 unicode-range 和 swap。
+import('lxgw-wenkai-screen-webfont/lxgwwenkaigbscreen.css').catch(console.warn)
 
 const app = createApp(App);
 

@@ -35,7 +35,11 @@ func (s *Service) AddFileInfo(c *gin.Context, info map[string]any) model.Result 
 	data["FILEREALURL"] = ""
 	data["USERCODE"] = actor.Code()
 	data["USERNAME"] = actor.User.Name
-	return s.SaveAll(ctx, "add", "FILEINFO", []map[string]any{data}, "GUID")
+	result := s.SaveAll(ctx, "add", "FILEINFO", []map[string]any{data}, "GUID")
+	if !result.IsError {
+		s.invalidateHome()
+	}
+	return result
 }
 
 // DeleteFileInfo 删除资源记录和对应文件。文件地址从数据库读取，不使用请求传入的地址，
@@ -54,6 +58,7 @@ func (s *Service) DeleteFileInfo(c *gin.Context, guid string) model.Result {
 	if result.IsError {
 		return model.Failure("删除失败!" + result.ErrMsg)
 	}
+	s.invalidateHome()
 	s.logModeration(c, nil, row, AdminActionDeleteResource, model.StringValue(row, "ORIGINALFILENAME"), "在资源页删除了他人的资源")
 	// 资源记录已删除；文件只在确实由资源作者上传时才删除，删不掉只记日志，不影响结果
 	if fileResult := s.DeleteOwnedUpload(ctx, fileURL, model.StringValue(row, "USERCODE")); fileResult.IsError && fileResult.ErrMsg != "文件或路径不存在!" {
@@ -188,6 +193,7 @@ func (s *Service) UpdateFileInfo(c *gin.Context, guid, originalName, remark stri
 	}
 	result := s.ExecuteSQL(contextOf(c), "UPDATE fileInfo SET ORIGINALFILENAME = ?, REMARK = ? WHERE GUID = ?", []any{originalName, remark, guid})
 	if !result.IsError {
+		s.invalidateHome()
 		s.logModeration(c, nil, row, AdminActionEditResource, model.StringValue(row, "ORIGINALFILENAME"), "在资源页修改为："+originalName)
 	}
 	return result

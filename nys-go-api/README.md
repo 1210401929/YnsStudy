@@ -91,6 +91,21 @@ mail:
 
 部署后使用 `curl https://ynsstudy.cn/oneBlog/真实文章ID` 检查源代码，应能直接找到文章标题、正文、canonical 和 `application/ld+json`，无需等待 JavaScript。
 
+## 首页缓存、文章摘要和评论分页
+
+1. 在目标 MySQL 库执行 [025_blog_list_summary.sql](deploy/migrations/025_blog_list_summary.sql)，再启动新版 Go 服务。脚本可重复执行，新增 `LIST_EXCERPT` 和 `LIST_FIRST_IMAGE` 两列。大表建议在业务低峰执行。
+2. Go 启动后每批处理 25 篇旧文章。未执行迁移或摘要尚未补齐时，文章列表仍可按原方式计算。若先启动服务再执行迁移，请重启 Go 服务让它重新检测字段。手动发布、编辑和 AI 发布会同时写入摘要和封面，搜索仍按命中位置截取正文。
+3. 发布前端。评论接口兼容旧客户端，默认显示前五个楼层及全部回复，点击展开后每批追加 25 个楼层。总数包括楼中楼。
+
+可用以下只读查询检查补齐进度。
+
+```sql
+SELECT COUNT(*) AS remaining FROM blogInfo
+WHERE LIST_EXCERPT IS NULL OR LIST_FIRST_IMAGE IS NULL;
+```
+
+首页复用现有 Redis 配置，关闭 Redis 时使用进程内缓存。封面、最新文章和未筛选的第一屏 8 篇文章缓存 1 分钟，首页侧栏缓存 3 分钟。搜索、标签筛选、文章详情和私人账号数据不进入这些缓存。文章公开状态、文章内容、系列、资源和个人资料变更后将刷新缓存版本。阅读、互动和下载等榜单数字按缓存周期更新。多实例应连接同一个 Redis 数据库，不同站点或测试环境请使用不同数据库。
+
 ## 启动
 
 ```powershell

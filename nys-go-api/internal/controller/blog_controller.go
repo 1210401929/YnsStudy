@@ -136,6 +136,10 @@ func (h *Controller) registerArticleRoutes(group *gin.RouterGroup) {
 	group.Any("/getComment", func(c *gin.Context) {
 		body, ok := requireBody(c)
 		if ok {
+			if size := intParam(body, "pageSize", 0); size > 0 {
+				writeResult(c, h.service.CommentPage(c.Request.Context(), false, stringParam(body, "blogId"), intParam(body, "offset", 0), size))
+				return
+			}
 			writeResult(c, h.service.GetBlogComments(c.Request.Context(), stringParam(body, "blogId")))
 		}
 	})
@@ -273,6 +277,10 @@ func (h *Controller) registerCommunityRoutes(group *gin.RouterGroup) {
 	group.Any("/getComment", func(c *gin.Context) {
 		body, ok := requireBody(c)
 		if ok {
+			if size := intParam(body, "pageSize", 0); size > 0 {
+				writeResult(c, h.service.CommentPage(c.Request.Context(), true, stringParam(body, "communityId"), intParam(body, "offset", 0), size))
+				return
+			}
 			writeResult(c, h.service.GetCommunityComments(c.Request.Context(), stringParam(body, "communityId")))
 		}
 	})

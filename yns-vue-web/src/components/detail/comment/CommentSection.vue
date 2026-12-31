@@ -14,7 +14,7 @@
       <div class="comment-main-row" @click="toggleAction(comment.GUID)">
         <div class="avatar-container">
           <el-tooltip :content="'评论于: '+pubFormatDate(comment.CREATE_TIME)" placement="top" effect="light">
-            <el-avatar :src="comment.AVATAR" class="author-avatar-comment"
+            <el-avatar :src="thumbnail(comment.AVATAR, 64)" class="author-avatar-comment"
                        @click.stop="commentAvatarClick(comment)"
                        :style="!comment.AVATAR ? getAvatarStyle(comment.USERNAME) : {}">
               {{ comment.USERNAME?.charAt(0) }}
@@ -73,7 +73,7 @@
                @click="toggleAction(child.GUID)">
             <div class="avatar-container">
               <el-tooltip :content="'评论于: ' + pubFormatDate(child.CREATE_TIME)" placement="top" effect="light">
-                <el-avatar :src="child.AVATAR" class="author-avatar-comment child-avatar"
+                <el-avatar :src="thumbnail(child.AVATAR, 64)" class="author-avatar-comment child-avatar"
                            @click.stop="commentAvatarClick(child)"
                            :style="!child.AVATAR ? getAvatarStyle(child.USERNAME) : {}">
                   {{ child.USERNAME?.charAt(0) }}
@@ -103,9 +103,9 @@
       </div>
     </div>
 
-    <div v-if="comments.length > 5" class="comment-more">
+    <div v-if="comments.length > 5 || hasMore || loadFailed" class="comment-more">
       <button type="button" class="tool-link" @click="toggleComments">
-        {{ showAllComments ? '收起部分评论' : '展开全部评论' }}
+        {{ loadFailed ? '重新加载评论' : showAllComments ? '收起部分评论' : '展开全部评论' }}
       </button>
     </div>
 
@@ -144,7 +144,8 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from "vue";
+import { thumbnail } from '@/utils/thumbnail.js'
+import { computed, ref, watch, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { User, Message, Link, Edit } from '@element-plus/icons-vue'
@@ -237,27 +238,64 @@ const showMainGuestForm = computed(() => {
   return !Object.values(replyInputVisible.value).some(visible => visible === true);
 });
 
-// 评论总数包含楼中楼
-const commentTotal = computed(() => comments.value.reduce((sum, c) => sum + 1 + (c.children?.length || 0), 0));
+// 首屏只取五个楼层。总数包含未加载的楼层和全部回复。
+const commentTotal = ref(0);
+const hasMore = ref(false);
+const loadFailed = ref(false);
+let generation = 0;
+let loading = false;
 watch(commentTotal, (total) => emit('count', total), { immediate: true });
 
 const visibleComments = computed(() => showAllComments.value ? comments.value : comments.value.slice(0, 5));
+const countRows = () => comments.value.reduce((sum, c) => sum + 1 + (c.children?.length || 0), 0);
 
-const load = async (id) => {
+// 展开仍然一次点击显示全部，逐批追加。收起后停止请求，已加载的楼层保留。
+async function loadPages() {
+  if (loading || !props.targetId) return;
+  const current = generation;
+  loading = true;
+  loadFailed.value = false;
+  try {
+    do {
+      const [url, body] = api.value.list(props.targetId);
+      const offset = comments.value.length;
+      const pageSize = showAllComments.value ? 25 : Math.max(1, 5 - offset);
+      const result = await sendAxiosRequest(url, {...body, offset, pageSize});
+      if (current !== generation) return;
+      if (!result || result.isError || !result.result) throw new Error('读取评论失败');
+      const page = result.result;
+      const legacy = Array.isArray(page);
+      const rows = buildChildrenData(legacy ? page : page.data);
+      const known = new Set(comments.value.map(item => item.GUID));
+      const added = rows.filter(item => !known.has(item.GUID));
+      comments.value.push(...added);
+      hasMore.value = !legacy && page.hasMore && added.length > 0;
+      if (!offset) commentTotal.value = legacy ? countRows() : Number(page.total);
+      if (!hasMore.value) commentTotal.value = countRows();
+      loaded.value = true;
+    } while (hasMore.value && (showAllComments.value || comments.value.length < 5));
+  } catch {
+    if (current === generation) loadFailed.value = true;
+  } finally {
+    if (current === generation) loading = false;
+  }
+}
+
+watch(() => [props.kind, props.targetId], () => {
+  generation++;
+  loading = false;
   loaded.value = false;
+  hasMore.value = showAllComments.value = loadFailed.value = false;
+  commentTotal.value = 0;
   comments.value = [];
+  activeCommentId.value = newComment.value = '';
   replyInputVisible.value = {};
   replyInputs.value = {};
   replyTargets.value = {};
   isChildrenVisible.value = {};
-  const [url, body] = api.value.list(id);
-  const result = await sendAxiosRequest(url, body);
-  if (result && !result.isError) {
-    comments.value = buildChildrenData(result.result || []);
-  }
-  loaded.value = true;
-};
-watch(() => props.targetId, (id) => id && load(id), { immediate: true });
+  loadPages();
+}, { immediate: true });
+onBeforeUnmount(() => generation++);
 
 // 评论者是文章或随记作者时盖一个“作者”章
 const isAuthor = (c) => !!c.USERCODE && c.USERCODE === props.authorCode;
@@ -275,7 +313,9 @@ function toggleAction(id) {
 }
 
 function toggleComments() {
+  if (loadFailed.value) return loadPages();
   showAllComments.value = !showAllComments.value;
+  if (showAllComments.value && hasMore.value) loadPages();
 }
 
 function commentAvatarClick(comment) {
@@ -330,9 +370,12 @@ async function submitComment() {
     TEXT: value, CREATE_TIME: "刚刚", AVATAR: userPayload.avatar,
     USEREMAIL: userPayload.email, USERWEBSITE: userPayload.website, children: [],
   };
+  const current = generation;
   const result = await postComment(oneComment);
+  if (current !== generation) return;
   if (result && !result.isError) {
     comments.value.unshift(oneComment);
+    commentTotal.value++;
     ElMessage.success("评论发表成功！");
     // 给作者的消息由后台在保存评论时发送，匿名评论也能通知到
   } else {
@@ -370,9 +413,12 @@ async function submitReply(parentGuid) {
     USEREMAIL: userPayload.email, USERWEBSITE: userPayload.website, TEXT: value,
   };
   // 告诉后台回复的是哪条评论，用于给对方发站内消息或邮件（匿名访客靠留下的邮箱）
+  const current = generation;
   const result = await postComment(oneComment, { REPLY_TO: targetUser.GUID });
+  if (current !== generation) return;
   if (result && !result.isError) {
     parentComment.children.push(oneComment);
+    commentTotal.value++;
     ElMessage.success("回复成功！");
   } else {
     ElMessage.error(result?.errMsg || "回复失败");
@@ -384,16 +430,20 @@ async function submitReply(parentGuid) {
 }
 
 function deleteComment(commentId, parentId = null) {
+  const current = generation;
   ele_confirm("确定要删除这条评论吗?", async () => {
     const [url, body] = api.value.remove(commentId);
     const result = await sendAxiosRequestChecked(url, body, "删除评论失败");
-    if (!result) return;
+    if (!result || current !== generation) return;
+    const before = countRows();
     if (parentId) {
       const parent = comments.value.find(c => c.GUID === parentId);
       if (parent) parent.children = parent.children.filter(item => item["GUID"] !== commentId);
     } else {
       comments.value = comments.value.filter(item => item["GUID"] !== commentId);
     }
+    commentTotal.value -= before - countRows();
+    if (hasMore.value && comments.value.length < 5) loadPages();
     ElMessage.success("评论已删除");
   })
 }

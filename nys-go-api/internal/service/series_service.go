@@ -170,6 +170,7 @@ func (s *Service) DeleteSeries(c *gin.Context, id string) model.Result {
 	if err != nil {
 		return dbFailure("删除系列", err)
 	}
+	s.invalidateHome()
 	s.logModeration(c, actor, series, AdminActionEditSeries, model.StringValue(series, "TITLE"), "删除了他人的系列")
 	s.SubmitIndexNow(SeriesPath(seriesID))
 	return model.Success("已删除，系列里的文章都还在")
@@ -492,6 +493,7 @@ func SeriesPath(id string) string {
 
 // notifySeriesChanged 系列内容变化（改名、调整顺序、文章加入或移出）时通知搜索引擎重新抓取系列页
 func (s *Service) notifySeriesChanged(ctx context.Context, seriesID string) {
+	s.invalidateHome()
 	if seriesID = normalizeSeriesID(seriesID); seriesID != "" {
 		s.SubmitIndexNow(SeriesPath(seriesID))
 	}

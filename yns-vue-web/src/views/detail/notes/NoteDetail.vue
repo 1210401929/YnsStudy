@@ -27,7 +27,7 @@
             <span v-else class="j-tape j-tape--top note-type-tape"></span>
 
             <header class="note-head">
-              <el-avatar :src="note.AVATAR" :size="40" class="author-avatar" @click="openAuthor"
+              <el-avatar :src="thumbnail(note.AVATAR, 160)" :size="40" class="author-avatar" @click="openAuthor"
                          :style="!note.AVATAR ? getAvatarStyle(note.USERNAME) : {}">
                 {{ note.USERNAME?.charAt(0) }}
               </el-avatar>
@@ -58,7 +58,7 @@
             </p>
 
             <div v-if="images.length" class="note-gallery" :class="{ single: images.length === 1 }">
-              <el-image v-for="(image, index) in images" :key="image" :src="image" :alt="`${title} 配图 ${index + 1}`"
+              <el-image v-for="(image, index) in images" :key="image" :src="thumbnail(image, 640)" :alt="`${title} 配图 ${index + 1}`"
                         :preview-src-list="images" :initial-index="index" fit="cover" lazy class="gallery-item"
                         preview-teleported hide-on-click-modal/>
             </div>
@@ -98,6 +98,7 @@
 </template>
 
 <script setup>
+import { thumbnail } from '@/utils/thumbnail.js'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'

@@ -37,7 +37,7 @@
         <span v-else class="j-tape message-tape" :class="[tapeClasses[index % tapeClasses.length], 'tape-' + (index % 3)]"></span>
 
         <header class="message-head">
-          <el-avatar :src="message.AVATAR" :size="32" class="message-avatar" @click="openPerson(message)"
+          <el-avatar :src="thumbnail(message.AVATAR, 64)" :size="32" class="message-avatar" @click="openPerson(message)"
                      :style="!message.AVATAR ? getAvatarStyle(message.USERNAME) : {}">
             {{ message.USERNAME?.charAt(0) }}
           </el-avatar>
@@ -95,6 +95,7 @@
 </template>
 
 <script setup>
+import { thumbnail } from '@/utils/thumbnail.js'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'

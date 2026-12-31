@@ -15,7 +15,7 @@
 
     <div v-if="images.length" class="note-images" :class="'count-' + Math.min(images.length, 3)">
       <span v-for="(image, index) in images.slice(0, 3)" :key="image" class="note-thumb">
-        <img :src="image" :alt="`${title} 配图 ${index + 1}`" loading="lazy" decoding="async">
+        <img :src="thumbnail(image, 640)" :alt="`${title} 配图 ${index + 1}`" loading="lazy" decoding="async">
         <span v-if="index === 2 && images.length > 3" class="note-more">+{{ images.length - 3 }}</span>
       </span>
     </div>
@@ -27,7 +27,7 @@
 
     <footer class="note-foot">
       <span class="note-author" @click.stop="openAuthor">
-        <el-avatar :src="note.AVATAR" :size="22" :style="!note.AVATAR ? getAvatarStyle(note.USERNAME) : {}">
+        <el-avatar :src="thumbnail(note.AVATAR, 64)" :size="22" :style="!note.AVATAR ? getAvatarStyle(note.USERNAME) : {}">
           {{ note.USERNAME?.charAt(0) }}
         </el-avatar>
         <span class="note-author-name">{{ note.USERNAME || '访客' }}</span>
@@ -46,6 +46,7 @@
 </template>
 
 <script setup>
+import { thumbnail } from '@/utils/thumbnail.js'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/main/user.js'

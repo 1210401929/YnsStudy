@@ -86,6 +86,7 @@ func (s *Service) SetArticleVisibility(c *gin.Context, guid, blogType string) mo
 	if _, err := s.Repo.Exec(contextOf(c), "UPDATE blogInfo SET BLOG_TYPE = ? WHERE GUID = ?", blogType, guid); err != nil {
 		return dbFailure("修改文章可见性", err)
 	}
+	s.invalidateHome()
 	s.NotifyBlogChanged(guid, model.StringValue(row, "USERCODE"))
 	label := map[string]string{"public": "设为公开", "privacy": "设为私密"}[blogType]
 	s.recordAdminAction(c, actor, AdminActionArticleType, model.StringValue(row, "BLOG_TITLE"), label+"（文章 "+guid+"）")

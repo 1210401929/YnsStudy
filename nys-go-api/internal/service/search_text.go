@@ -65,6 +65,8 @@ func likePattern(keyword string) string {
 func stripSearchText(rows []map[string]any) []map[string]any {
 	for _, row := range rows {
 		delete(row, searchTextColumn)
+		delete(row, "LIST_EXCERPT")
+		delete(row, "LIST_FIRST_IMAGE")
 	}
 	return rows
 }

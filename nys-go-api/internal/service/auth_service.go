@@ -249,10 +249,19 @@ func (s *Service) Login(c *gin.Context, userCode, password string) model.Result 
 		if accountFails >= loginFailAccountMax {
 			return model.Failure(loginFailAccountText)
 		}
-		return model.Failure("用户名或密码错误,请重试!")
+		return s.invalidLogin(user)
 	}
 	_ = s.Cache.Delete(ctx, accountKey)
 	return s.completeLogin(c, user)
+}
+
+func (s *Service) invalidLogin(user model.User) model.Result {
+	failure := model.Failure("用户名或密码错误,请重试!")
+	// 仅提示找回入口，重置仍需独立验证邮箱验证码。
+	if user.GUID != "" && user.Code == s.superAdminCode() {
+		failure.Result = map[string]bool{"showOwnerRecovery": true}
+	}
+	return failure
 }
 
 func (s *Service) loginFailCount(ctx context.Context, key string) int64 {
@@ -416,6 +425,7 @@ func (s *Service) ChangeUserInfo(c *gin.Context, userInfo map[string]any) model.
 		return model.Failure("修改失败!" + result.ErrMsg)
 	}
 
+	s.invalidateHome()
 	rows, _ := s.Repo.Query(contextOf(c), "SELECT * FROM userInfo WHERE GUID = ? LIMIT 1", current.GUID)
 	if len(rows) > 0 {
 		_ = s.Sessions.Update(c, model.UserFromRow(rows[0]))

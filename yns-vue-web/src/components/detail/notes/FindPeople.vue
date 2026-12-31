@@ -11,7 +11,7 @@
     <ul class="people-list" :class="{ 'is-loading': loading && people.length }">
       <li v-for="person in people" :key="person.CODE">
         <a class="person" :href="profileHref(person)" target="_blank" rel="noopener">
-          <el-avatar :src="person.AVATAR" :size="40" :style="!person.AVATAR ? getAvatarStyle(person.NAME) : {}">
+          <el-avatar :src="thumbnail(person.AVATAR, 160)" :size="40" :style="!person.AVATAR ? getAvatarStyle(person.NAME) : {}">
             {{ person.NAME?.charAt(0) }}
           </el-avatar>
           <span class="person-text">
@@ -36,6 +36,7 @@
 </template>
 
 <script setup>
+import { thumbnail } from '@/utils/thumbnail.js'
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'

@@ -21,6 +21,7 @@ import (
 )
 
 type Service struct {
+	home     homeCache
 	Config   *config.Config
 	Repo     *repository.SQLRepository
 	Cache    cache.Store

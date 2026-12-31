@@ -89,7 +89,7 @@
                   </h3>
                   <p v-if="article.EXCERPT" class="entry-excerpt"><HighlightText :text="article.EXCERPT" :keyword="activeKeyword"/></p>
                   <div class="entry-meta">
-                    <el-avatar :src="article.AVATAR" :size="20" class="meta-avatar">
+                    <el-avatar :src="thumbnail(article.AVATAR, 64)" :size="20" class="meta-avatar">
                       {{ article.USERNAME?.charAt(0) }}
                     </el-avatar>
                     <a
@@ -125,7 +125,7 @@
                 <figure v-if="article.ILLUSTRATION" class="polaroid" :class="index % 2 ? 'tilt-left' : 'tilt-right'">
                   <span class="tape tape-photo"></span>
                   <img
-                      :src="article.ILLUSTRATION"
+                      :src="thumbnail(article.ILLUSTRATION, 480)"
                       :alt="`${article.BLOG_TITLE} 的文章配图`"
                       :loading="index === 0 ? 'eager' : 'lazy'"
                       decoding="async"
@@ -219,7 +219,7 @@
             <h2 class="hand card-title">优质作者</h2>
             <ul class="author-list">
               <li v-for="author in authors" :key="author.USERCODE" class="author" @click="openUser(author.USERCODE)">
-                <el-avatar :src="author.AVATAR" :size="38" class="author-avatar">
+                <el-avatar :src="thumbnail(author.AVATAR, 160)" :size="38" class="author-avatar">
                   {{ author.USERNAME?.charAt(0) }}
                 </el-avatar>
                 <div class="author-body">
@@ -257,6 +257,7 @@
 </template>
 
 <script setup>
+import { thumbnail } from '@/utils/thumbnail.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ChatDotSquare, Star, View } from "@element-plus/icons-vue";

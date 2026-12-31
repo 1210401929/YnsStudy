@@ -353,60 +353,61 @@ body {
 }
 
 /* ============ Element Plus 组件微调 ============ */
+/* 增加一个元素选择器，避免懒加载的同名组件样式覆盖主题。 */
 
-.el-button {
+html .el-button {
     font-weight: normal;
 }
 
-.el-dialog {
+html .el-dialog {
     --el-dialog-bg-color: var(--j-paper);
     --el-dialog-border-radius: 4px;
     border: 1px solid var(--j-rule);
     box-shadow: 0 20px 50px -20px rgba(60, 50, 30, 0.45);
 }
 
-.el-dialog__title {
+html .el-dialog__title {
     font-family: var(--j-hand);
     font-size: 20px;
     color: var(--j-ink);
 }
 
-.el-drawer {
+html .el-drawer {
     --el-drawer-bg-color: var(--j-paper);
 }
 
-.el-card {
+html .el-card {
     --el-card-bg-color: var(--j-paper);
     --el-card-border-color: var(--j-rule);
     --el-card-border-radius: 3px;
 }
 
-.el-card.is-always-shadow,
-.el-card.is-hover-shadow:hover {
+html .el-card.is-always-shadow,
+html .el-card.is-hover-shadow:hover {
     box-shadow: var(--j-shadow);
 }
 
-.el-message-box {
+html .el-message-box {
     --el-messagebox-border-radius: 4px;
     border: 1px solid var(--j-rule);
 }
 
-.el-message-box__title {
+html .el-message-box__title {
     font-family: var(--j-hand);
     font-size: 18px;
 }
 
-.el-tag {
+html .el-tag {
     --el-tag-border-radius: 3px;
 }
 
-.el-alert {
+html .el-alert {
     --el-alert-border-radius-base: 3px;
 }
 
-.el-input__wrapper,
-.el-textarea__inner,
-.el-select__wrapper {
+html .el-input__wrapper,
+html .el-textarea__inner,
+html .el-select__wrapper {
     background-color: #fffefb;
 }
 

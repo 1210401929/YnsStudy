@@ -108,6 +108,11 @@ func isBlockTag(tag atom.Atom) bool {
 // 列表接口不再把整篇正文传给前端。
 func replaceTextWithSummary(rows []map[string]any, field string) []map[string]any {
 	for _, row := range rows {
+		if field == "MAINTEXT" && row["LIST_EXCERPT"] != nil && row["LIST_FIRST_IMAGE"] != nil {
+			row["EXCERPT"], row["FIRST_IMAGE"] = row["LIST_EXCERPT"], row["LIST_FIRST_IMAGE"]
+			delete(row, field)
+			continue
+		}
 		if _, ok := row[field]; !ok {
 			continue
 		}

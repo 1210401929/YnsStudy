@@ -4,11 +4,18 @@ import (
 	"context"
 	"strconv"
 	"sync"
+	"time"
 
 	"nys-go-api/internal/model"
 )
 
 func (s *Service) GetHomeData(ctx context.Context) model.Result {
+	return cachedHome[map[string]any](s, ctx, &s.home.sidebar, "sidebar", 3*time.Minute, func() model.Result {
+		return s.queryHomeData(ctx)
+	})
+}
+
+func (s *Service) queryHomeData(ctx context.Context) model.Result {
 	// 两条独立查询链并行，单次请求最多使用两个数据库连接。
 	var side sync.WaitGroup
 	var hotBlogs, hotFiles model.Result
@@ -92,6 +99,41 @@ func (s *Service) GetLatestBlogs(ctx context.Context) model.Result {
 	return s.SelectList(ctx, "SELECT * FROM blogInfo WHERE BLOG_TYPE = 'public' ORDER BY CREATE_TIME DESC LIMIT ?", []any{RSSItemLimit})
 }
 
+type HomeTopics struct {
+	Tags   []map[string]any
+	Series []map[string]any
+}
+
+type HomeCover struct {
+	Articles []map[string]any
+	Owner    SiteOwner
+	Topics   HomeTopics
+}
+
+// 只缓存封面需要的公开数据，HTML 每次使用当前部署的前端入口生成。
+func (s *Service) GetHomeCover(ctx context.Context) model.Result {
+	return cachedHome[HomeCover](s, ctx, &s.home.cover, "cover", time.Minute, func() model.Result {
+		result := s.GetLatestBlogsForSEO(ctx, 10)
+		if result.IsError {
+			return result
+		}
+		articles, _ := result.Result.([]map[string]any)
+		cover := HomeCover{Articles: articles, Owner: s.GetSiteOwner(ctx)}
+		// 仅展示达到收录标准的专题。单个栏目读失败时仍展示其余部分。
+		if tags, err := s.GetIndexableBlogTags(ctx); err == nil {
+			cover.Topics.Tags = tags[:min(20, len(tags))]
+		}
+		if series, err := s.PublicSeriesList(ctx, "", "hot", 6); err == nil {
+			for _, row := range series {
+				if model.IntValue(row, "ARTICLE_COUNT") >= SeriesIndexableMin {
+					cover.Topics.Series = append(cover.Topics.Series, row)
+				}
+			}
+		}
+		return model.Success(cover)
+	})
+}
+
 // GetLatestBlogsForSEO 仅查询首页服务端 HTML 所需的轻量字段，避免读取大段文章正文。
 func (s *Service) GetLatestBlogsForSEO(ctx context.Context, limit int) model.Result {
 	if limit <= 0 {
@@ -107,7 +149,11 @@ LEFT JOIN userInfo u ON b.USERCODE = u.CODE
 WHERE b.BLOG_TYPE = 'public'
 ORDER BY b.CREATE_TIME DESC
 LIMIT ?`
-	return s.SelectList(ctx, query, []any{limit})
+	load := func() model.Result { return s.SelectList(ctx, query, []any{limit}) }
+	if limit != 6 {
+		return load()
+	}
+	return cachedHome[[]map[string]any](s, ctx, &s.home.latest, "latest:"+strconv.Itoa(limit), time.Minute, load)
 }
 
 func (s *Service) getHotBlogs(ctx context.Context) model.Result {

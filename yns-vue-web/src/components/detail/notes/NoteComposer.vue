@@ -7,7 +7,7 @@
     <!-- 收起时：头像 + 像输入框的提示 + 明显的按钮 -->
     <div v-if="!isEdit && !open" class="composer-entry" role="button" tabindex="0"
          @click="startWriting" @keydown.enter.prevent="startWriting">
-      <el-avatar :src="userStore.userBean?.avatar" :size="36" class="entry-avatar"
+      <el-avatar :src="thumbnail(userStore.userBean?.avatar, 160)" :size="36" class="entry-avatar"
                  :style="!userStore.userBean?.avatar ? getAvatarStyle(userStore.userBean?.name || '访') : {}">
         {{ (userStore.userBean?.name || '访').charAt(0) }}
       </el-avatar>
@@ -79,6 +79,7 @@
 </template>
 
 <script setup>
+import { thumbnail } from '@/utils/thumbnail.js'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { EditPen } from '@element-plus/icons-vue'

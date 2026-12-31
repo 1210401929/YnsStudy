@@ -7,7 +7,7 @@
         <span class="j-tape j-tape--top"></span>
         <div class="profile-header-vertical">
           <el-avatar
-              :src="user.avatar"
+              :src="thumbnail(user.avatar, 160)"
               size="large"
               class="author-avatar"
               alt="用户头像"
@@ -77,6 +77,7 @@
 </template>
 
 <script setup>
+import { thumbnail } from '@/utils/thumbnail.js'
 import { ref, watch, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'

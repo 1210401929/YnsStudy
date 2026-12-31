@@ -70,6 +70,9 @@ func (s *Service) prepareNewBlog(ctx context.Context, input map[string]any) map[
 	if s.hasSearchText(ctx, "blogInfo") {
 		blog[searchTextColumn] = htmlToSearchText(model.StringValue(blog, "MAINTEXT"))
 	}
+	if s.hasBlogSummary(ctx) {
+		prepareBlogSummary(blog)
+	}
 	return blog
 }
 
@@ -98,6 +101,7 @@ func (s *Service) notifyNewPublicBlog(ctx context.Context, blog map[string]any) 
 		return
 	}
 	guid := model.StringValue(blog, "GUID")
+	s.invalidateHome()
 	userCode := model.StringValue(blog, "USERCODE")
 	s.NotifyBlogChanged(guid, userCode)
 	s.notifyAdminContent(ctx, userCode, model.StringValue(blog, "USERNAME"), "新文章", model.StringValue(blog, "BLOG_TITLE"),
@@ -253,6 +257,15 @@ LIMIT 1`, strings.TrimSpace(blogID))
 
 // GetAllBlogs 是首页的公开文章列表，可按关键词和标签筛选（两者可以同时使用）
 func (s *Service) GetAllBlogs(ctx context.Context, page, pageSize int, keyword, tag string, cardsOnly bool) model.Result {
+	if cardsOnly && page == 1 && pageSize == 8 && keyword == "" && tag == "" {
+		return cachedHome[map[string]any](s, ctx, &s.home.cards, "cards:8", time.Minute, func() model.Result {
+			return s.queryBlogs(ctx, page, pageSize, keyword, tag, true)
+		})
+	}
+	return s.queryBlogs(ctx, page, pageSize, keyword, tag, cardsOnly)
+}
+
+func (s *Service) queryBlogs(ctx context.Context, page, pageSize int, keyword, tag string, cardsOnly bool) model.Result {
 	page, pageSize = normalizePage(page, pageSize)
 	if pageSize > 50 {
 		pageSize = 50
@@ -278,13 +291,13 @@ func (s *Service) GetAllBlogs(ctx context.Context, page, pageSize int, keyword, 
 	listArgs = append(listArgs, pageSize, (page-1)*pageSize)
 	columns := "b.*"
 	if cardsOnly {
-		// 正文用于生成摘要与封面，不再额外读取全文搜索列。
-		columns = "b.GUID, b.BLOG_TITLE, b.USERNAME, b.CREATE_TIME, b.MAINTEXT"
+		columns = "b.GUID, b.BLOG_TITLE, b.USERNAME, b.CREATE_TIME, " +
+			blogCardTextColumns(strings.TrimSpace(keyword) == "" && s.hasBlogSummary(ctx))
 		if s.seriesReady(ctx) {
 			columns += ", b.SERIES_ID"
 		}
 	}
-	rows, err := s.Repo.Query(ctx, "SELECT "+columns+", u.AVATAR, u.USERNUM FROM blogInfo b LEFT JOIN userInfo u ON b.USERCODE = u.CODE"+where+" ORDER BY b.CREATE_TIME DESC LIMIT ? OFFSET ?", listArgs...)
+	rows, err := s.Repo.Query(ctx, "SELECT "+columns+", u.AVATAR, u.USERNUM FROM blogInfo b LEFT JOIN userInfo u ON b.USERCODE = u.CODE"+where+" ORDER BY b.CREATE_TIME DESC, b.GUID DESC LIMIT ? OFFSET ?", listArgs...)
 	if err != nil {
 		return dbFailure("查询文章", err)
 	}
@@ -327,12 +340,20 @@ func (s *Service) UpdateBlog(c *gin.Context, guid, title, content, blogType stri
 		sets += ", " + searchTextColumn + " = ?"
 		args = append(args, htmlToSearchText(content))
 	}
+	if s.hasBlogSummary(ctx) {
+		excerpt, image := summarizeHTML(content, listExcerptRunes)
+		sets += ", LIST_EXCERPT = ?, LIST_FIRST_IMAGE = ?"
+		args = append(args, excerpt, image)
+	}
 	if s.blogInfoHasUpdateTime(ctx) {
 		// UPDATE_TIME 只在文章内容真正编辑时变化，阅读量增加不会污染 sitemap 的 lastmod。
 		sets += ", UPDATE_TIME = NOW()"
 	}
 	if _, err := s.Repo.Exec(ctx, "UPDATE blogInfo SET "+sets+" WHERE GUID = ?", append(args, guid)...); err != nil {
 		return dbFailure("修改文章", err)
+	}
+	if wasPublic && !isPublicBlogType(blogType) {
+		s.invalidateHome()
 	}
 	if tags != nil {
 		s.saveTargetTags(ctx, TagTargetBlog, guid, tags)
@@ -344,6 +365,9 @@ func (s *Service) UpdateBlog(c *gin.Context, guid, title, content, blogType stri
 	} else if previous := normalizeSeriesID(model.StringValue(row, "SERIES_ID")); previous != "" && (wasPublic || isPublicBlogType(blogType)) {
 		// 标题或公开状态变了，系列页的目录也跟着变
 		s.notifySeriesChanged(ctx, previous)
+	}
+	if isPublicBlogType(blogType) {
+		s.invalidateHome()
 	}
 	// 文章保存成功后再删除不再使用的图片，保存失败时图片不会丢
 	s.DeleteUploadedFiles(ctx, difference(oldURLs, newURLs), model.StringValue(row, "USERCODE"))
@@ -388,6 +412,9 @@ func (s *Service) DeleteBlog(c *gin.Context, guid string) model.Result {
 	)
 	if err != nil {
 		return dbFailure("删除文章", err)
+	}
+	if wasPublic {
+		s.invalidateHome()
 	}
 	s.deleteTargetTags(ctx, TagTargetBlog, guid)
 	s.DeleteUploadedFiles(ctx, extractImageURLs(model.StringValue(rows[0], "MAINTEXT")), model.StringValue(row, "USERCODE"))

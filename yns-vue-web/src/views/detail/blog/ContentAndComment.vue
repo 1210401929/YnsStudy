@@ -7,7 +7,7 @@
 
         <div class="author-info">
           <el-avatar
-              :src="blogContent.AVATAR"
+              :src="thumbnail(blogContent.AVATAR, 160)"
               :size="42"
               class="author-avatar"
               alt="用户头像"
@@ -163,6 +163,7 @@
 </template>
 
 <script setup>
+import { thumbnail } from '@/utils/thumbnail.js'
 import { ref, computed, onUnmounted, watch, nextTick, defineAsyncComponent } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useUserStore } from "@/stores/main/user.js";
