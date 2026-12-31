@@ -43,6 +43,12 @@ const PURIFY_CONFIG = {
 export function prepareArticleHtml(html) {
     if (!html) return ''
     const fragment = purify.sanitize(String(html), PURIFY_CONFIG)
+    // 在 v-html 插入文档前设置，避免浏览器先发起整篇文章的图片请求。
+    fragment.querySelectorAll('img').forEach((image, index) => {
+        image.setAttribute('decoding', 'async')
+        image.setAttribute('loading', index === 0 ? 'eager' : 'lazy')
+        image.setAttribute('fetchpriority', index === 0 ? 'high' : 'auto')
+    })
 
     // 去掉块级标签之间的换行缩进，正文按原样保留空格时不会多出空行
     const blockParents = 'ul, ol, table, thead, tbody, tfoot, tr'

@@ -14,7 +14,7 @@ import (
 	"nys-go-api/internal/model"
 )
 
-// 只存公共首页数据。版本与数据分开，旧请求即使在失效后才写回，也不能污染新版本。
+// 首页、公开文章与内链共享失效版本，旧请求即使在失效后才写回，也不能污染新版本。
 const homeVersionKey = "home:v1:version"
 
 type homeCache struct {
@@ -69,7 +69,7 @@ func cachedHome[T any](s *Service, ctx context.Context, lock *sync.Mutex, name s
 	if version == "" {
 		return load()
 	}
-	// 固定数量的键，避免内存缓存因每次修改生成新键而持续增长。
+	// 同一条数据使用固定键，避免每次修改都生成新键。
 	key := "home:v1:data:" + name
 	read := func() (model.Result, bool) {
 		value, err := s.Cache.Get(ctx, key)

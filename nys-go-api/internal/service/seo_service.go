@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	"nys-go-api/internal/model"
 )
@@ -45,6 +46,15 @@ type ArticleLinks struct {
 // GetArticleLinksForSEO 读取文章页的内链数据。查询失败只影响内链，不影响正文输出，
 // 因此这里吞掉错误并返回已取得的部分。
 func (s *Service) GetArticleLinksForSEO(ctx context.Context, article map[string]any) ArticleLinks {
+	id := model.StringValue(article, "GUID")
+	result := cachedHome[ArticleLinks](s, ctx, s.articleLock(id), "links:"+id, time.Minute, func() model.Result {
+		return model.Success(s.queryArticleLinks(ctx, article))
+	})
+	links, _ := result.Result.(ArticleLinks)
+	return links
+}
+
+func (s *Service) queryArticleLinks(ctx context.Context, article map[string]any) ArticleLinks {
 	var links ArticleLinks
 	guid := strings.TrimSpace(model.StringValue(article, "GUID"))
 	created := model.Lookup(article, "CREATE_TIME")

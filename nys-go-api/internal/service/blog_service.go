@@ -207,52 +207,7 @@ func (s *Service) UpdateBlogCategory(c *gin.Context, blogID, categoryID string) 
 }
 
 func (s *Service) GetBlog(c *gin.Context, blogID string) model.Result {
-	userCode := ""
-	if user, err := s.CurrentUser(c); err == nil {
-		userCode = user.Code
-	}
-	query := `SELECT b.*, u.AVATAR, u.USERNUM FROM blogInfo b
-LEFT JOIN userInfo u ON b.USERCODE = u.CODE
-WHERE b.GUID = ? AND (b.USERCODE = ? OR b.BLOG_TYPE = 'public')`
-	rows, err := s.Repo.Query(contextOf(c), query, blogID, userCode)
-	if err != nil {
-		return dbFailure("查询文章", err)
-	}
-	if _, viewing := c.Get(adminViewContext); len(rows) > 0 && !viewing {
-		_, _ = s.Repo.Exec(contextOf(c), "UPDATE blogInfo SET VIEW_PAGE = COALESCE(VIEW_PAGE, 0) + 1 WHERE GUID = ?", blogID)
-	}
-	s.attachTags(contextOf(c), TagTargetBlog, rows)
-	if len(rows) > 0 {
-		// 作者本人看自己的文章时，系列目录里也列出私密文章
-		isAuthor := userCode != "" && model.StringValue(rows[0], "USERCODE") == userCode
-		if nav := s.ArticleSeriesNav(contextOf(c), rows[0], isAuthor); nav != nil {
-			rows[0]["SERIES"] = nav
-		} else {
-			rows[0]["SERIES"] = nil
-		}
-	}
-	return model.Success(stripSearchText(rows))
-}
-
-// GetPublicBlogForSEO 只读取公开文章，不增加阅读量。
-// 搜索引擎抓取会比较频繁，如果复用普通详情接口会把爬虫访问错误地计入 VIEW_PAGE。
-func (s *Service) GetPublicBlogForSEO(ctx context.Context, blogID string) (map[string]any, bool, error) {
-	rows, err := s.Repo.Query(ctx, `SELECT b.*, u.AVATAR, u.USERNUM
-FROM blogInfo b
-LEFT JOIN userInfo u ON b.USERCODE = u.CODE
-WHERE b.GUID = ? AND b.BLOG_TYPE = 'public'
-LIMIT 1`, strings.TrimSpace(blogID))
-	if err != nil {
-		return nil, false, err
-	}
-	if len(rows) == 0 {
-		return nil, false, nil
-	}
-	s.attachTags(ctx, TagTargetBlog, rows)
-	if nav := s.ArticleSeriesNav(ctx, rows[0], false); nav != nil {
-		rows[0]["SERIES"] = nav
-	}
-	return rows[0], true, nil
+	return s.GetBlogVersion(c, blogID, "")
 }
 
 // GetAllBlogs 是首页的公开文章列表，可按关键词和标签筛选（两者可以同时使用）

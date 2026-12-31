@@ -87,6 +87,7 @@ func main() {
 		services.RunAIArticleScheduler(aiArticleContext)
 	}()
 	router := controller.NewRouter(cfg, services, aesCipher)
+	services.StartArticleViews()
 
 	server := &http.Server{
 		Addr:         cfg.Address(),
@@ -113,6 +114,7 @@ func main() {
 	if err := server.Shutdown(shutdownContext); err != nil {
 		log.Printf("HTTP 服务未能平滑关闭: %v", err)
 	}
+	services.StopArticleViews(shutdownContext)
 	select {
 	case <-aiArticlesDone:
 	case <-shutdownContext.Done():

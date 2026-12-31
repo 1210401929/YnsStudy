@@ -533,6 +533,16 @@ func renderSEOArticleHTML(shell string, article map[string]any, links service.Ar
 		escapedPublished, htmlstd.EscapeString(formatDate(model.Lookup(article, "CREATE_TIME"))), articleSeriesHTML(seriesNav, domain), safeContent,
 		tagLinksForArticleHTML(tags, domain), renderArticleLinks(links, author, domain))
 
+	if article["BLOG_TYPE"] == "public" {
+		initial := map[string]any{"id": articleID}
+		if text := model.StringValue(article, "MAINTEXT"); text != safeContent {
+			initial["parts"] = articleMarkup(text)
+		}
+		if data, err := json.Marshal(initial); err == nil {
+			body += `<script type="application/json" id="yns-article-body">` + string(data) + `</script>`
+		}
+	}
+
 	if titleElementPattern.MatchString(shell) {
 		shell = titleElementPattern.ReplaceAllStringFunc(shell, func(string) string {
 			return "<title>" + escapedFullTitle + "</title>"
@@ -637,6 +647,32 @@ func ownerLinkHTML(owner service.SiteOwner, domain string) string {
 func defaultFrontendShell(siteName string) string {
 	return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` +
 		htmlstd.EscapeString(siteName) + `</title>` + siteIconLinks + `</head><body><div id="app"></div></body></html>`
+}
+
+// 首屏白名单会精简编辑器样式。只传原标签和需要保留转义的文本，
+// 普通段落用其在正文中的文本节点序号表示。浏览器复原后由接口校验全文版本。
+func articleMarkup(raw string) []any {
+	z := html.NewTokenizer(strings.NewReader(raw))
+	var parts []any
+	start, offset, index := 0, 0, 0
+	for token := z.Next(); token != html.ErrorToken; token = z.Next() {
+		length := len(z.Raw())
+		if token == html.TextToken {
+			if length > 4 && !strings.ContainsAny(raw[offset:offset+length], "&\r") {
+				if start < offset {
+					parts = append(parts, raw[start:offset])
+				}
+				parts = append(parts, index)
+				start = offset + length
+			}
+			index++
+		}
+		offset += length
+	}
+	if start < len(raw) {
+		parts = append(parts, raw[start:])
+	}
+	return parts
 }
 
 type articleSanitizeState struct {

@@ -7,18 +7,27 @@ import (
 	"nys-go-api/internal/model"
 )
 
-// CommentPage 以一级评论为分页单位，保留该楼全部回复。旧客户端不传 pageSize 时仍走原接口。
-func (s *Service) CommentPage(ctx context.Context, note bool, targetID string, offset, size int) model.Result {
-	return readCommentPage(ctx, s.Repo.Query, note, targetID, offset, size)
+// 一级评论分页。只有声明支持回复分页的客户端才截断长楼，旧客户端保留全部回复。
+func (s *Service) CommentPage(ctx context.Context, note bool, targetID string, offset, size int, parent string, paged bool) model.Result {
+	if parent != "" {
+		table, column := commentTable(note)
+		return replyPage(ctx, s.Repo.Query, table, column, targetID, parent, offset, size)
+	}
+	return readCommentPage(ctx, s.Repo.Query, note, targetID, offset, size, paged)
 }
 
 type commentQuery func(context.Context, string, ...any) ([]map[string]any, error)
 
-func readCommentPage(ctx context.Context, run commentQuery, note bool, targetID string, offset, size int) model.Result {
+func commentTable(note bool) (string, string) {
 	table, column := "BLOGCOMMENT", "BLOGID"
 	if note {
 		table, column = "communityComment", "COMMUNITYID"
 	}
+	return table, column
+}
+
+func readCommentPage(ctx context.Context, run commentQuery, note bool, targetID string, offset, size int, paged bool) model.Result {
+	table, column := commentTable(note)
 	if size < 1 {
 		size = 5
 	}
@@ -56,10 +65,15 @@ func readCommentPage(ctx context.Context, run commentQuery, note bool, targetID 
 			args = append(args, model.Lookup(root, "GUID"))
 		}
 		marks := strings.TrimSuffix(strings.Repeat("?,", len(roots)), ",")
-		replies, err := run(ctx, `SELECT c.*, u.AVATAR FROM `+table+` c
+		var replies []map[string]any
+		if paged {
+			replies, err = firstReplies(ctx, run, table, column, roots, args, marks)
+		} else {
+			replies, err = run(ctx, `SELECT c.*, u.AVATAR FROM `+table+` c
  LEFT JOIN userInfo u ON c.USERCODE=u.CODE
  WHERE c.`+column+`=? AND c.SUPERGUID IN (`+marks+`)
  ORDER BY c.CREATE_TIME ASC,c.GUID ASC`, args...)
+		}
 		if err != nil {
 			return dbFailure("读取回复", err)
 		}
@@ -67,4 +81,42 @@ func readCommentPage(ctx context.Context, run commentQuery, note bool, targetID 
 	}
 	page["data"] = stripPrivateCommentFields(model.Success(roots)).Result
 	return model.Success(page)
+}
+
+// 仅新客户端按楼层分批读取。先统计每楼回复数，长楼在 SQL 中截断，避免拉回全部正文。
+func firstReplies(ctx context.Context, run commentQuery, table, column string, roots []map[string]any, args []any, marks string) ([]map[string]any, error) {
+	counts, err := run(ctx, "SELECT SUPERGUID,COUNT(*) AS total FROM "+table+" WHERE "+column+"=? AND SUPERGUID IN ("+marks+") GROUP BY SUPERGUID", args...)
+	if err != nil || len(counts) == 0 {
+		return nil, err
+	}
+	totals := map[string]int{}
+	parts := []string{}
+	bind := []any{}
+	for _, c := range counts {
+		id := model.StringValue(c, "SUPERGUID")
+		totals[id] = model.IntValue(c, "total")
+		parts = append(parts, "SELECT * FROM "+table+" WHERE "+column+"=? AND SUPERGUID=? ORDER BY CREATE_TIME,GUID LIMIT 10")
+		bind = append(bind, args[0], id)
+	}
+	for _, root := range roots {
+		root["replyTotal"] = totals[model.StringValue(root, "GUID")]
+	}
+	inner := parts[0]
+	if len(parts) > 1 {
+		inner = "(" + strings.Join(parts, ") UNION ALL (") + ")"
+	}
+	return run(ctx, "SELECT c.*,u.AVATAR FROM ("+inner+") c LEFT JOIN userInfo u ON c.USERCODE=u.CODE ORDER BY c.CREATE_TIME,c.GUID", bind...)
+}
+
+func replyPage(ctx context.Context, run commentQuery, table, column, target, parent string, offset, size int) model.Result {
+	size = min(30, max(1, size))
+	rows, err := run(ctx, "SELECT c.*,u.AVATAR FROM "+table+" c LEFT JOIN userInfo u ON c.USERCODE=u.CODE WHERE c."+column+"=? AND c.SUPERGUID=? ORDER BY c.CREATE_TIME,c.GUID LIMIT ? OFFSET ?", target, parent, size+1, max(0, offset))
+	if err != nil {
+		return dbFailure("读取回复", err)
+	}
+	more := len(rows) > size
+	if more {
+		rows = rows[:size]
+	}
+	return model.Success(map[string]any{"data": stripPrivateCommentFields(model.Success(rows)).Result, "hasMore": more})
 }

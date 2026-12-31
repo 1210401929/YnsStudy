@@ -133,7 +133,7 @@ func TestCommentPageKeepsThreadsTogether(t *testing.T) {
 				return []map[string]any{{"GUID": "reply", "SUPERGUID": "a", "IP": "private"}}, nil
 			}
 		}
-		page := readCommentPage(t.Context(), run, note, "42", 0, 2).Result.(map[string]any)
+		page := readCommentPage(t.Context(), run, note, "42", 0, 2, false).Result.(map[string]any)
 		rows := page["data"].([]map[string]any)
 		if len(rows) != 3 || page["hasMore"] != true || page["nextOffset"] != 2 || page["total"] != int64(6) || rows[2]["SUPERGUID"] != "a" {
 			t.Fatal(page)

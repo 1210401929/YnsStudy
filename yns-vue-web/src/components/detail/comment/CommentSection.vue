@@ -65,7 +65,7 @@
 
       <div class="children-comments" v-if="comment.children?.length">
         <button type="button" class="tool-link toggle-children-btn" @click="toggleChildren(comment.GUID)">
-          {{ repliesOpen(comment.GUID) ? '收起回复' : `查看回复 (${comment.children.length})` }}
+          {{ repliesOpen(comment.GUID) ? '收起回复' : `查看回复 (${replyCount(comment)})` }}
         </button>
 
         <div v-show="repliesOpen(comment.GUID)" class="children-list">
@@ -99,6 +99,10 @@
               </button>
             </div>
           </div>
+          <template v-if="comment.children.length < comment.replyTotal">
+            <button v-if="comment.replyFailed" type="button" class="tool-link" @click="loadReplies(comment)">重新加载回复</button>
+            <div v-else-if="!comment.replyLoading" v-reply-page="comment" aria-hidden="true"></div>
+          </template>
         </div>
       </div>
     </div>
@@ -247,7 +251,47 @@ let loading = false;
 watch(commentTotal, (total) => emit('count', total), { immediate: true });
 
 const visibleComments = computed(() => showAllComments.value ? comments.value : comments.value.slice(0, 5));
-const countRows = () => comments.value.reduce((sum, c) => sum + 1 + (c.children?.length || 0), 0);
+const replyCount = c => c.replyTotal ?? c.children?.length ?? 0;
+const countRows = () => comments.value.reduce((sum, c) => sum + 1 + replyCount(c), 0);
+
+// 保留默认展开与收起操作。滚动接近楼层末尾才继续读取，收起时不触发。
+const vReplyPage = {
+  mounted(el, {value}) {
+    if (!window.IntersectionObserver) return void loadReplies(value);
+    el.replyObserver = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) loadReplies(value);
+    }, {rootMargin: '300px'});
+    el.replyObserver.observe(el);
+  },
+  unmounted(el) { el.replyObserver?.disconnect(); }
+};
+
+async function loadReplies(parent) {
+  if (parent.replyLoading || parent.children.length >= parent.replyTotal) return;
+  const current = generation;
+  const [url, body] = api.value.list(props.targetId);
+  const offset = parent.children.filter(child => !child.localReply).length;
+  parent.replyLoading = true;
+  parent.replyFailed = false;
+  try {
+    const response = await sendAxiosRequest(url, {...body, replyParent: parent.GUID, offset, pageSize: 25});
+    if (current !== generation || !comments.value.includes(parent)) return;
+    const page = response?.result;
+    if (response?.isError || !Array.isArray(page?.data)) throw new Error('读取回复失败');
+    const known = new Set(parent.children.map(child => child.GUID));
+    const added = page.data.filter(child => !known.has(child.GUID));
+    const firstLocal = parent.children.findIndex(child => child.localReply);
+    parent.children.splice(firstLocal < 0 ? parent.children.length : firstLocal, 0, ...added);
+    if (!page.hasMore || !added.length) {
+      commentTotal.value += parent.children.length - parent.replyTotal;
+      parent.replyTotal = parent.children.length;
+    }
+  } catch {
+    parent.replyFailed = true;
+  } finally {
+    parent.replyLoading = false;
+  }
+}
 
 // 展开仍然一次点击显示全部，逐批追加。收起后停止请求，已加载的楼层保留。
 async function loadPages() {
@@ -260,7 +304,7 @@ async function loadPages() {
       const [url, body] = api.value.list(props.targetId);
       const offset = comments.value.length;
       const pageSize = showAllComments.value ? 25 : Math.max(1, 5 - offset);
-      const result = await sendAxiosRequest(url, {...body, offset, pageSize});
+      const result = await sendAxiosRequest(url, {...body, offset, pageSize, pageReplies: true});
       if (current !== generation) return;
       if (!result || result.isError || !result.result) throw new Error('读取评论失败');
       const page = result.result;
@@ -417,6 +461,10 @@ async function submitReply(parentGuid) {
   const result = await postComment(oneComment, { REPLY_TO: targetUser.GUID });
   if (current !== generation) return;
   if (result && !result.isError) {
+    if (parentComment.replyTotal != null) {
+      parentComment.replyTotal++;
+      oneComment.localReply = true;
+    }
     parentComment.children.push(oneComment);
     commentTotal.value++;
     ElMessage.success("回复成功！");
@@ -438,7 +486,10 @@ function deleteComment(commentId, parentId = null) {
     const before = countRows();
     if (parentId) {
       const parent = comments.value.find(c => c.GUID === parentId);
-      if (parent) parent.children = parent.children.filter(item => item["GUID"] !== commentId);
+      if (parent) {
+        parent.children = parent.children.filter(item => item.GUID !== commentId);
+        if (parent.replyTotal != null) parent.replyTotal--;
+      }
     } else {
       comments.value = comments.value.filter(item => item["GUID"] !== commentId);
     }

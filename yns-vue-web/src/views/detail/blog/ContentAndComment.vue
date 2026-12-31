@@ -373,6 +373,8 @@ const generateToc = () => {
       }
     });
 
+    observer?.disconnect();
+    activeTocId.value = '';
     const headings = contentEl.querySelectorAll('h2, h3, h4');
     const tempToc = [];
     headings.forEach((el, index) => {
@@ -386,7 +388,7 @@ const generateToc = () => {
     });
     tocList.value = tempToc;
     emit('toc-change', tempToc.length);
-    if (tempToc.length > 0) initObserver();
+    if (tempToc.length > 0) initObserver(headings);
   });
 };
 
@@ -394,18 +396,14 @@ watch(() => blogContent.value.MAINTEXT, () => {
   generateToc();
 }, {deep: true});
 
-const initObserver = () => {
-  if (observer) observer.disconnect();
+const initObserver = (headings) => {
   observer = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
       if (entry.isIntersecting) activeTocId.value = entry.target.id;
     });
   }, { rootMargin: '-80px 0px -70% 0px' });
 
-  tocList.value.forEach((item) => {
-    const el = document.getElementById(item.id);
-    if (el) observer.observe(el);
-  });
+  headings.forEach(el => observer.observe(el));
 };
 
 const scrollToAnchor = (anchorId) => {

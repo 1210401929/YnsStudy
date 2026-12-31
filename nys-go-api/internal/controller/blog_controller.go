@@ -87,7 +87,7 @@ func (h *Controller) registerArticleRoutes(group *gin.RouterGroup) {
 	group.Any("/getBlog", func(c *gin.Context) {
 		body, ok := requireBody(c)
 		if ok {
-			writeResult(c, h.service.GetBlog(c, stringParam(body, "blogId")))
+			writeResult(c, h.service.GetBlogVersion(c, stringParam(body, "blogId"), stringParam(body, "bodyVersion")))
 		}
 	})
 	group.Any("/getAllBlog", h.getAllBlogs)
@@ -137,7 +137,7 @@ func (h *Controller) registerArticleRoutes(group *gin.RouterGroup) {
 		body, ok := requireBody(c)
 		if ok {
 			if size := intParam(body, "pageSize", 0); size > 0 {
-				writeResult(c, h.service.CommentPage(c.Request.Context(), false, stringParam(body, "blogId"), intParam(body, "offset", 0), size))
+				writeResult(c, h.service.CommentPage(c.Request.Context(), false, stringParam(body, "blogId"), intParam(body, "offset", 0), size, stringParam(body, "replyParent"), body["pageReplies"] == true))
 				return
 			}
 			writeResult(c, h.service.GetBlogComments(c.Request.Context(), stringParam(body, "blogId")))
@@ -278,7 +278,7 @@ func (h *Controller) registerCommunityRoutes(group *gin.RouterGroup) {
 		body, ok := requireBody(c)
 		if ok {
 			if size := intParam(body, "pageSize", 0); size > 0 {
-				writeResult(c, h.service.CommentPage(c.Request.Context(), true, stringParam(body, "communityId"), intParam(body, "offset", 0), size))
+				writeResult(c, h.service.CommentPage(c.Request.Context(), true, stringParam(body, "communityId"), intParam(body, "offset", 0), size, stringParam(body, "replyParent"), body["pageReplies"] == true))
 				return
 			}
 			writeResult(c, h.service.GetCommunityComments(c.Request.Context(), stringParam(body, "communityId")))

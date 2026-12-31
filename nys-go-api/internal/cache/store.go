@@ -87,8 +87,9 @@ type memoryEntry struct {
 }
 
 type MemoryStore struct {
-	mu      sync.Mutex
-	entries map[string]memoryEntry
+	mu        sync.Mutex
+	entries   map[string]memoryEntry
+	nextSweep time.Time
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -109,6 +110,15 @@ func (s *MemoryStore) Get(_ context.Context, key string) (string, error) {
 func (s *MemoryStore) Set(_ context.Context, key, value string, ttl time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// 冷门文章过期后可能不再被读取，不能只依赖 Get 回收正文。
+	if now := time.Now(); !now.Before(s.nextSweep) {
+		for k, e := range s.entries {
+			if !e.expiresAt.IsZero() && now.After(e.expiresAt) {
+				delete(s.entries, k)
+			}
+		}
+		s.nextSweep = now.Add(time.Minute)
+	}
 	entry := memoryEntry{value: value}
 	if ttl > 0 {
 		entry.expiresAt = time.Now().Add(ttl)

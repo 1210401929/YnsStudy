@@ -21,13 +21,15 @@ import (
 )
 
 type Service struct {
-	home     homeCache
-	Config   *config.Config
-	Repo     *repository.SQLRepository
-	Cache    cache.Store
-	Sessions *session.Manager
-	JWT      *security.JWT
-	HTTP     *http.Client
+	home         homeCache
+	articleLocks [32]sync.Mutex
+	views        articleViews
+	Config       *config.Config
+	Repo         *repository.SQLRepository
+	Cache        cache.Store
+	Sessions     *session.Manager
+	JWT          *security.JWT
+	HTTP         *http.Client
 
 	// 邮件通知队列：后台单个协程按顺序发送，避免同时连接 SMTP 被限流
 	mailOnce  sync.Once
